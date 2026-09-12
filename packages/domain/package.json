@@ -1,0 +1,66 @@
+{
+  "name": "@darkpatternhunter/domain",
+  "version": "1.0.0",
+  "description": "Dark Pattern Hunter canonical domain model: taxonomy, bounding box, detection confidence, scan session, evidence types, coordinates",
+  "types": "./dist/es/index.d.ts",
+  "main": "./dist/lib/index.js",
+  "module": "./dist/es/index.mjs",
+  "exports": {
+    ".": {
+      "types": "./dist/es/index.d.ts",
+      "import": "./dist/es/index.mjs",
+      "require": "./dist/lib/index.js"
+    },
+    "./taxonomy": {
+      "types": "./dist/es/taxonomy/index.d.ts",
+      "import": "./dist/es/taxonomy/index.mjs",
+      "require": "./dist/lib/taxonomy/index.js"
+    },
+    "./detection": {
+      "types": "./dist/es/detection/index.d.ts",
+      "import": "./dist/es/detection/index.mjs",
+      "require": "./dist/lib/detection/index.js"
+    },
+    "./evidence": {
+      "types": "./dist/es/evidence/index.d.ts",
+      "import": "./dist/es/evidence/index.mjs",
+      "require": "./dist/lib/evidence/index.js"
+    },
+    "./coordinates": {
+      "types": "./dist/es/coordinates/bounding-box.d.ts",
+      "import": "./dist/es/coordinates/bounding-box.mjs",
+      "require": "./dist/lib/coordinates/bounding-box.js"
+    },
+    "./scan": {
+      "types": "./dist/es/scan/index.d.ts",
+      "import": "./dist/es/scan/index.mjs",
+      "require": "./dist/lib/scan/index.js"
+    },
+    "./dataset": {
+      "types": "./dist/es/dataset/index.d.ts",
+      "import": "./dist/es/dataset/index.mjs",
+      "require": "./dist/lib/dataset/index.js"
+    },
+    "./utils": {
+      "types": "./dist/es/utils/index.d.ts",
+      "import": "./dist/es/utils/index.mjs",
+      "require": "./dist/lib/utils/index.js"
+    }
+  },
+  "files": ["dist", "src", "README.md"],
+  "scripts": {
+    "dev": "rslib build --watch",
+    "build": "rslib build",
+    "test": "vitest --run",
+    "test:u": "vitest --run -u"
+  },
+  "devDependencies": {
+    "@rslib/core": "^0.11.2",
+    "@types/node": "^18.0.0",
+    "rimraf": "~3.0.2",
+    "typescript": "^5.8.3",
+    "vitest": "3.0.5"
+  },
+  "sideEffects": [],
+  "license": "MIT"
+}

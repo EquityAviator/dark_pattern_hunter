@@ -1,0 +1,337 @@
+/**
+ * @darkpatternhunter/detection — Scan coordinator.
+ *
+ * Migration target: replaces the 4-phase / 6-phase pipeline loops in:
+ *   - `apps/chrome-extension/src/utils/agentAnalysis.ts` (`runAgentLoop`)
+ *   - `apps/chrome-extension/src/extension/live-guard/index.tsx` (`analyzeCurrentPage`)
+ */
+
+import type {
+  DarkPatternDetection,
+  ScanSession,
+  ViewportCapture,
+  InteractionCandidate,
+  TemporalEvidence,
+  TaxonomyEntry,
+  RAGEvidence,
+} from '@darkpatternhunter/domain';
+import { createScanSession, asDarkPatternCategory, asDetectionConfidence, getCounterMeasure, TAXONOMY_ENTRIES } from '@darkpatternhunter/domain';
+import type { DetectionInferenceService, DetectionRequest, ValidatedDetection } from '@darkpatternhunter/inference';
+import type { DPHModelConfig } from '@darkpatternhunter/configuration';
+import {
+  applyNMS,
+  applyTemporalCrossCheck,
+  applyCrossViewportVerification,
+  mergeDetections,
+} from '../aggregation/index.js';
+import type { DetectionCache } from '../cache/detection-cache.js';
+
+/**
+ * Options for the scan coordinator.
+ */
+export interface ScanCoordinatorOptions {
+  readonly maxViewports?: number;
+  readonly maxInteractions?: number;
+  readonly temporalDwellMs?: number;
+  readonly doInteractions?: boolean;
+  readonly cache?: DetectionCache;
+  readonly onProgress?: (message: string) => void;
+  readonly modelConfig?: DPHModelConfig;
+  readonly taxonomy?: readonly TaxonomyEntry[];
+  /** Prompt style sent to the inference layer (default 'viewport'). */
+  readonly promptVariant?: DetectionRequest['promptVariant'];
+  /** Prompt language for variants that support it (default 'english'). */
+  readonly language?: DetectionRequest['language'];
+  /** Drop detections below this confidence before aggregation (default 0.5). */
+  readonly minConfidence?: number;
+  /** Prior-session RAG context (Live Guard multi-step memory). */
+  readonly ragContext?: RAGEvidence;
+}
+
+const DEFAULT_OPTIONS: Required<
+  Omit<ScanCoordinatorOptions, 'cache' | 'onProgress' | 'modelConfig' | 'taxonomy' | 'ragContext'>
+> = {
+  maxViewports: 6,
+  maxInteractions: 5,
+  temporalDwellMs: 4000,
+  doInteractions: true,
+  promptVariant: 'viewport',
+  language: 'english',
+  minConfidence: 0.5,
+};
+
+/**
+ * The scan coordinator — runs the full detection pipeline.
+ */
+export class ScanCoordinator {
+  constructor(
+    private readonly inferenceService: DetectionInferenceService,
+    private readonly observePageFn: (tabId: number, url: string) => Promise<{
+      viewportCaptures: readonly ViewportCapture[];
+      interactionCandidates: readonly InteractionCandidate[];
+      temporalEvidence?: TemporalEvidence;
+      dom: string;
+    }>,
+    private readonly clickElementFn: (tabId: number, selector: string) => Promise<boolean>,
+    private readonly captureViewportAtFn: (
+      tabId: number,
+      scrollY: number,
+      viewportIndex: number,
+      stepLabel?: string,
+    ) => Promise<ViewportCapture>,
+    private readonly options: ScanCoordinatorOptions = {},
+  ) {}
+
+  /**
+   * Run a full scan.
+   */
+  async runScan(tabId: number, url: string): Promise<ScanSession> {
+    const opts = { ...DEFAULT_OPTIONS, ...this.options };
+    const session = createScanSession(tabId, url);
+    const log = (msg: string) => opts.onProgress?.(msg);
+    const taxonomy = this.options.taxonomy ?? TAXONOMY_ENTRIES;
+
+    log('Phase 0: Stabilizing page');
+    const observation = await this.observePageFn(tabId, url);
+    const viewportCaptures = observation.viewportCaptures.slice(0, opts.maxViewports);
+    const interactionCandidates = observation.interactionCandidates.slice(0, opts.maxInteractions);
+    const temporalEvidence = observation.temporalEvidence;
+    const dom = observation.dom;
+
+    log(`Phase 1: Captured ${viewportCaptures.length} viewports`);
+
+    log('Phase 2: Running VLM detection per viewport');
+    const allDetections: DarkPatternDetection[] = [];
+    for (const cap of viewportCaptures) {
+      log(`  Detecting in viewport ${cap.index + 1}...`);
+      const detections = await this.detectInViewport(cap, dom, url, session.id, temporalEvidence, taxonomy);
+      allDetections.push(...detections);
+    }
+
+    let finalDetections = allDetections;
+
+    if (opts.doInteractions && interactionCandidates.length > 0) {
+      log(`Phase 3: Interacting with ${Math.min(interactionCandidates.length, opts.maxInteractions)} elements`);
+      const interactionDetections = await this.runInteractions(
+        tabId,
+        interactionCandidates,
+        dom,
+        url,
+        session.id,
+        temporalEvidence,
+        taxonomy,
+        opts.maxInteractions,
+        log,
+      );
+      finalDetections = [...finalDetections, ...interactionDetections];
+    }
+
+    log('Phase 4: Finalizing');
+    finalDetections = finalDetections.filter((d) => (d.confidence as number) >= opts.minConfidence);
+    // NMS is per-viewport: bboxes are image-space, so the same element at two
+    // scroll positions must not suppress each other via IoU.
+    finalDetections = applyNMSPerViewport(finalDetections);
+    finalDetections = applyTemporalCrossCheck(finalDetections, temporalEvidence);
+    finalDetections = applyCrossViewportVerification(finalDetections);
+    finalDetections = mergeDetections(finalDetections);
+
+    log(`Scan complete: ${finalDetections.length} unique detections`);
+
+    return {
+      ...session,
+      viewportCaptures,
+      interactionCandidates,
+      visitedInteractions: [],
+      detections: finalDetections,
+      temporalEvidence,
+      reasoningLog: [],
+      usedVision: true,
+      completed: true,
+      endedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Run VLM detection in a single viewport.
+   */
+  private async detectInViewport(
+    cap: ViewportCapture,
+    dom: string,
+    url: string,
+    scanSessionId: string,
+    temporalEvidence: TemporalEvidence | undefined,
+    taxonomy: readonly TaxonomyEntry[],
+  ): Promise<DarkPatternDetection[]> {
+    if (this.options.cache) {
+      const cached = this.options.cache.get({
+        screenshotHash: cap.hash,
+        promptVersion: '2.0.0',
+        taxonomyVersion: '1.0.0',
+        modelName: this.options.modelConfig?.modelName ?? 'detection',
+      });
+      if (cached) {
+        return [...cached.detections];
+      }
+    }
+
+    const request: DetectionRequest = {
+      screenshot: cap.screenshot,
+      dom,
+      url,
+      viewportIndex: cap.index,
+      imageWidth: cap.size.width,
+      imageHeight: cap.size.height,
+      language: this.options.language ?? 'english',
+      promptVariant: this.options.promptVariant ?? 'viewport',
+      // The Live Guard prompt requires 0–1000 normalized corner coords; every
+      // other variant uses image-pixel [x, y, w, h] with auto heuristics.
+      bboxSpace:
+        (this.options.promptVariant ?? 'viewport') === 'live-guard'
+          ? 'normalized01000'
+          : 'auto',
+      taxonomy,
+      scanSessionId,
+      temporalEvidence,
+      ragContext: this.options.ragContext,
+      modelConfig: this.options.modelConfig ?? {
+        provider: 'openai',
+        modelName: 'gpt-4o',
+        maxTokens: 2048,
+        temperature: 0.1,
+        supportsImages: true,
+      },
+    };
+
+    const response = await this.inferenceService.detect(request);
+    const detections = response.detections.map((vd) =>
+      validatedToDetection(vd, scanSessionId, cap, response.usage.modelName),
+    );
+
+    if (this.options.cache) {
+      this.options.cache.set({
+        screenshotHash: cap.hash,
+        promptVersion: '2.0.0',
+        taxonomyVersion: '1.0.0',
+        modelName: this.options.modelConfig?.modelName ?? 'detection',
+        detections,
+        cachedAt: new Date().toISOString(),
+      });
+    }
+
+    return detections;
+  }
+
+  /**
+   * Run the interaction phase.
+   */
+  private async runInteractions(
+    tabId: number,
+    candidates: readonly InteractionCandidate[],
+    dom: string,
+    url: string,
+    scanSessionId: string,
+    temporalEvidence: TemporalEvidence | undefined,
+    taxonomy: readonly TaxonomyEntry[],
+    maxInteractions: number,
+    log: (msg: string) => void,
+  ): Promise<DarkPatternDetection[]> {
+    const detections: DarkPatternDetection[] = [];
+    let interactionCount = 0;
+
+    for (const candidate of candidates) {
+      if (interactionCount >= maxInteractions) break;
+
+      log(`  Clicking: ${candidate.description}`);
+      const clicked = await this.clickElementFn(tabId, candidate.selector);
+      if (!clicked) continue;
+
+      interactionCount++;
+
+      await sleep(1500);
+
+      const cap = await this.captureViewportAtFn(
+        tabId,
+        candidate.scrollY,
+        100 + interactionCount,
+        `After clicking "${candidate.description}"`,
+      );
+
+      const interactionDetections = await this.detectInViewport(
+        cap,
+        dom,
+        url,
+        scanSessionId,
+        temporalEvidence,
+        taxonomy,
+      );
+      detections.push(...interactionDetections);
+    }
+
+    return detections;
+  }
+}
+
+/**
+ * Convert a `ValidatedDetection` (from the inference layer) to a full
+ * `DarkPatternDetection` (the canonical domain object).
+ */
+function validatedToDetection(
+  vd: ValidatedDetection,
+  scanSessionId: string,
+  cap: ViewportCapture,
+  modelName: string,
+): DarkPatternDetection {
+  const counterMeasure = vd.counterMeasure ?? getCounterMeasure(vd.category);
+  return {
+    id: `${scanSessionId}-${cap.index}-${vd.category}-${Math.random().toString(36).slice(2, 8)}`,
+    category: asDarkPatternCategory(vd.category),
+    bbox: vd.bbox,
+    confidence: asDetectionConfidence(vd.confidence as number),
+    severity: vd.severity,
+    evidence: vd.evidence,
+    location: vd.location,
+    description: vd.description,
+    counterMeasure,
+    source: 'vlm',
+    verificationStatus: 'auto',
+    viewportIndex: cap.index,
+    scanSessionId,
+    supportingEvidence: [],
+    model: modelName || 'detection',
+    createdAt: new Date().toISOString(),
+    captureContext: {
+      scrollY: cap.scrollY,
+      // The screenshot observer captures with scaleFactor:1, so image pixels
+      // usually equal CSS pixels. Derive the true image→CSS scale from the
+      // capture itself instead of trusting the page's devicePixelRatio.
+      devicePixelRatio:
+        cap.viewport.width > 0 && cap.size.width > 0
+          ? cap.size.width / cap.viewport.width
+          : 1,
+      imageWidth: cap.size.width,
+      imageHeight: cap.size.height,
+    },
+  };
+}
+
+/**
+ * Apply NMS independently within each viewport group, preserving relative
+ * order across groups (interaction captures keep their own indices).
+ */
+function applyNMSPerViewport(detections: readonly DarkPatternDetection[]): DarkPatternDetection[] {
+  const byViewport = new Map<number, DarkPatternDetection[]>();
+  for (const d of detections) {
+    const list = byViewport.get(d.viewportIndex);
+    if (list) list.push(d);
+    else byViewport.set(d.viewportIndex, [d]);
+  }
+  const out: DarkPatternDetection[] = [];
+  for (const idx of [...byViewport.keys()].sort((a, b) => a - b)) {
+    out.push(...applyNMS(byViewport.get(idx)!));
+  }
+  return out;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@darkpatternhunter/detection",
+  "version": "1.0.0",
+  "description": "Dark Pattern Hunter detection layer: scan orchestration, validation, aggregation, verification",
+  "types": "./dist/es/index.d.ts",
+  "main": "./dist/lib/index.js",
+  "module": "./dist/es/index.mjs",
+  "exports": {
+    ".": { "types": "./dist/es/index.d.ts", "import": "./dist/es/index.mjs", "require": "./dist/lib/index.js" },
+    "./orchestration": { "types": "./dist/es/orchestration/index.d.ts", "import": "./dist/es/orchestration/index.mjs", "require": "./dist/lib/orchestration/index.js" },
+    "./validation": { "types": "./dist/es/validation/index.d.ts", "import": "./dist/es/validation/index.mjs", "require": "./dist/lib/validation/index.js" },
+    "./aggregation": { "types": "./dist/es/aggregation/index.d.ts", "import": "./dist/es/aggregation/index.mjs", "require": "./dist/lib/aggregation/index.js" }
+  },
+  "files": ["dist", "src", "README.md"],
+  "scripts": {
+    "dev": "rslib build --watch",
+    "build": "rslib build",
+    "test": "vitest --run"
+  },
+  "dependencies": {
+    "@darkpatternhunter/domain": "workspace:*",
+    "@darkpatternhunter/inference": "workspace:*",
+    "@darkpatternhunter/observation": "workspace:*",
+    "@darkpatternhunter/configuration": "workspace:*"
+  },
+  "devDependencies": {
+    "@rslib/core": "^0.11.2",
+    "@types/chrome": "^0.0.287",
+    "@types/node": "^18.0.0",
+    "rimraf": "~3.0.2",
+    "typescript": "^5.8.3",
+    "vitest": "3.0.5"
+  },
+  "sideEffects": [],
+  "license": "MIT"
+}

@@ -1,0 +1,127 @@
+/**
+ * @darkpatternhunter/inference — Detection request types.
+ *
+ * DetectionRequest is the input to `DetectionInferenceService.detect()`.
+ * It contains everything the inference layer needs to make a detection call:
+ * screenshot, sanitized DOM, viewport metadata, taxonomy, language, optional
+ * temporal/RAG context (for Live Guard), and the resolved model config.
+ */
+
+import type { DPHModelConfig } from '@darkpatternhunter/configuration';
+import type {
+  DarkPatternCategory,
+  TaxonomyEntry,
+  AnyEvidence,
+  TemporalEvidence,
+  RAGEvidence,
+} from '@darkpatternhunter/domain';
+
+/**
+ * The language the VLM should respond in. The legacy `analysisEngine.ts`
+ * supports 'english' and 'urdu'; the dataset prompt also covers Roman Urdu
+ * (written in Latin script) but that is handled inside the prompt text
+ * itself rather than as a separate language flag.
+ */
+export type DetectionLanguage = 'english' | 'urdu';
+
+/**
+ * Which prompt variant to use.
+ *
+ * - `viewport`        — AUTO_LABELING_PROMPT (research-grade, context isolation,
+ *                       NMS rules, FP guardrails). Used by the auto-labeling
+ *                       pipeline and the primary Live Guard viewport scan.
+ * - `dom-only`        — Text-only LLM fallback when the model doesn't support
+ *                       images. No bboxes.
+ * - `dataset`         — EN + UR + Roman UR dataset collection prompt (used by
+ *                       the dataset collection UI for Pakistani e-commerce).
+ * - `live-guard`      — Live Guard prompt with RAG + temporal + flow rules.
+ * - `verification`    — Second-pass verification prompt (used by
+ *                       `DetectionInferenceService.verify()`).
+ */
+export type DetectionPromptVariant =
+  | 'viewport'
+  | 'dom-only'
+  | 'dataset'
+  | 'live-guard'
+  | 'verification';
+
+/**
+ * Input to a single detection inference call.
+ *
+ * Behavioral note: the legacy `autoLabelScreenshot()` function captured the
+ * screenshot base64, DOM HTML, model name, and image dimensions. The legacy
+ * `analyzeStoredEntry()` added URL + page title + timestamp. The legacy Live
+ * Guard call added URL + viewport label + RAG context + temporal context.
+ * `DetectionRequest` unifies all of these into one explicit type.
+ */
+export interface DetectionRequest {
+  /** Base64 data URL of the viewport screenshot (e.g. `data:image/png;base64,...`). */
+  readonly screenshot: string;
+  /** Sanitized DOM HTML (script/style/event-handlers stripped, PII redacted). Optional for vision-only calls. */
+  readonly dom?: string;
+  /** Page URL (for context — not used to fetch anything). */
+  readonly url?: string;
+  /** Page title (for context). */
+  readonly pageTitle?: string;
+  /** Viewport index within the scan session (0-based). */
+  readonly viewportIndex: number;
+  /** Optional human-readable viewport label (e.g. "Header", "Footer"). */
+  readonly viewportLabel?: string;
+  /** Screenshot pixel width — used by bbox normalization. */
+  readonly imageWidth: number;
+  /** Screenshot pixel height — used by bbox normalization. */
+  readonly imageHeight: number;
+  /** Output language for the VLM. */
+  readonly language: DetectionLanguage;
+  /** Which prompt variant to use. Defaults to `viewport`. */
+  readonly promptVariant?: DetectionPromptVariant;
+  /** The taxonomy entries to expose to the VLM. */
+  readonly taxonomy: readonly TaxonomyEntry[];
+  /** Active scan session ID (for tagging detections). */
+  readonly scanSessionId: string;
+  /** Optional temporal evidence (ticking timers, nagging popups) — used by Live Guard. */
+  readonly temporalEvidence?: TemporalEvidence;
+  /** Optional RAG context (prior page states, prior patterns, prior prices). */
+  readonly ragContext?: RAGEvidence;
+  /** Optional supporting evidence from previous phases (DOM, interaction, visual). */
+  readonly supportingEvidence?: readonly AnyEvidence[];
+  /**
+   * Which coordinate space the prompt instructs the model to return bboxes in.
+   * - `auto` (default) — apply the legacy heuristics (0–1000 detection only for
+   *   large images, pixel corners otherwise).
+   * - `normalized01000` — the prompt explicitly requires `[x1,y1,x2,y2]` in
+   *   0–1000 normalized space (Live Guard prompt); always convert.
+   */
+  readonly bboxSpace?: 'auto' | 'normalized01000';
+  /** Resolved model configuration (provider, model name, vlMode, etc.). */
+  readonly modelConfig: DPHModelConfig;
+}
+
+/**
+ * Request to verify a previously-detected pattern with a second-pass model call.
+ *
+ * Used by `DetectionInferenceService.verify()`. The verification prompt asks the
+ * VLM to confirm whether the claimed pattern is actually present at the claimed
+ * location, returning a binary verdict + reason.
+ */
+export interface VerificationRequest {
+  /** The original screenshot (base64 data URL). */
+  readonly screenshot: string;
+  /** Sanitized DOM HTML (optional). */
+  readonly dom?: string;
+  /** The category being verified. */
+  readonly category: DarkPatternCategory;
+  /** The bbox claimed by the original detection (in image pixels). */
+  readonly bbox: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+  /** The evidence text claimed by the original detection. */
+  readonly evidence: string;
+  /** Screenshot dimensions. */
+  readonly imageWidth: number;
+  readonly imageHeight: number;
+  /** Output language. */
+  readonly language: DetectionLanguage;
+  /** Taxonomy entries (for definition lookup). */
+  readonly taxonomy: readonly TaxonomyEntry[];
+  /** Resolved model configuration. */
+  readonly modelConfig: DPHModelConfig;
+}

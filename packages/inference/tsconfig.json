@@ -1,0 +1,17 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "./src",
+    "outDir": "./dist/types",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "baseUrl": ".",
+    "paths": {
+      "@darkpatternhunter/domain": ["../domain/dist/es/index.d.ts"],
+      "@darkpatternhunter/domain/*": ["../domain/dist/es/*"],
+      "@darkpatternhunter/configuration": ["../configuration/dist/es/index.d.ts"],
+      "@darkpatternhunter/configuration/*": ["../configuration/dist/es/*"]
+    }
+  },
+  "include": ["src/**/*"]
+}
