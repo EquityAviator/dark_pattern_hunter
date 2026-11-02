@@ -117,6 +117,7 @@ export async function autoLabelScreenshot(
     imageHeight: dims.height,
     language: 'english',
     promptVariant: 'viewport',
+    bboxSpace: 'pixelXYWH',
     taxonomy: TAXONOMY_ENTRIES,
     scanSessionId: `viewport-${Date.now()}`,
     modelConfig,

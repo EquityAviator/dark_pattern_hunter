@@ -30,6 +30,7 @@ import {
   bboxFromXYWH,
 } from '@darkpatternhunter/domain';
 import type { RawDetection, ValidatedDetection } from '../inference-response.js';
+import type { BboxSpace } from '../inference-request.js';
 
 /**
  * Normalize a raw category string to a canonical DarkPatternCategory.
@@ -112,7 +113,7 @@ export function validateAutoLabel(
   modelName: string,
   imgWidth: number = 1920,
   imgHeight: number = 1080,
-  bboxSpace: 'auto' | 'normalized01000' = 'auto',
+  bboxSpace: BboxSpace = 'auto',
 ): ValidatedDetection | null {
   // Validate category (some models return "type" instead of "category").
   const categoryRaw = label.category ?? label.type;
@@ -147,6 +148,11 @@ export function validateAutoLabel(
       y = ymin;
       width = Math.max(0, xmax - xmin);
       height = Math.max(0, ymax - ymin);
+    } else if (bboxSpace === 'pixelXYWH') {
+      // The prompt explicitly required [x, y, width, height] in image pixels.
+      // Take it as-is: the size-based heuristics below misfire on ordinary
+      // screenshots (e.g. on a 1280px-wide image every pixel box with values
+      // ≤ 1000 looks "normalized" and gets rescaled).
     } else {
     // ── Heuristic 1: Normalized [ymin, xmin, ymax, xmax] or [x, y, w, h] from 0–1000 ──
     // (Qwen2.5-VL / LLaVA pattern).
@@ -248,7 +254,7 @@ export function validateAutoLabels(
   modelName: string,
   imgWidth: number = 1920,
   imgHeight: number = 1080,
-  bboxSpace: 'auto' | 'normalized01000' = 'auto',
+  bboxSpace: BboxSpace = 'auto',
 ): readonly ValidatedDetection[] {
   const out: ValidatedDetection[] = [];
   for (const label of labels) {

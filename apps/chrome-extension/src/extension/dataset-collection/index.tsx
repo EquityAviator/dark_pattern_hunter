@@ -8,7 +8,7 @@ import {
   PlayCircleOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
-// Primary analysis: runAgentLoop â†’ analyzeScreenshot â†’ autoLabelScreenshot (VLM-first bboxes in
+// Primary analysis: runAgentLoop → analyzeScreenshot → autoLabelScreenshot (VLM-first bboxes in
 // screenshot pixels; DOM evidence grounding is not used). Legacy analyzePageForDarkPatterns below
 // is unused in the UI but kept for reference / manual reuse.
 import { getDebug } from '@darkpatternhunter/configuration';
@@ -415,6 +415,7 @@ export default function DatasetCollection() {
           imageHeight: dims.height,
           language: 'english',
           promptVariant: 'dataset',
+          bboxSpace: 'pixelXYWH',
           taxonomy: TAXONOMY_ENTRIES,
           scanSessionId: `dataset-${Date.now()}`,
           modelConfig,
@@ -636,11 +637,11 @@ export default function DatasetCollection() {
         throw new Error('AI model not configured');
       }
 
-      // â”€â”€ PHASED AGENT LOOP (hybrid: same pipeline as research auto-labeling; no DOM bbox grounding) â”€â”€
-      // Phase 1: SCAN â€” scroll entire page, capture every viewport
-      // Phase 2: ANALYZE â€” VLM per viewport â†’ pixel bboxes + viewportIndex in agentAnalysis
-      // Phase 3: INTERACT â€” click expandable elements
-      // Phase 4: RE-ANALYZE â€” screenshot + VLM again
+      // ── PHASED AGENT LOOP (hybrid: same pipeline as research auto-labeling; no DOM bbox grounding) ──
+      // Phase 1: SCAN — scroll entire page, capture every viewport
+      // Phase 2: ANALYZE — VLM per viewport → pixel bboxes + viewportIndex in agentAnalysis
+      // Phase 3: INTERACT — click expandable elements
+      // Phase 4: RE-ANALYZE — screenshot + VLM again
       const agentResult = await runAgentLoop(tab.id!, (msg) => {
         message.loading({ content: msg, key: 'analysis', duration: 0 });
       });
@@ -665,7 +666,7 @@ export default function DatasetCollection() {
       const highConfidenceLabels = confidenceFilter.high;
       const mediumConfidenceLabels = confidenceFilter.medium;
 
-      // â”€â”€ Map ALL viewport screenshots into the dataset entry â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      // ── Map ALL viewport screenshots into the dataset entry ─────────
       // Each viewport = one YOLO training image with its OWN screenshot + patterns
       const viewportScreenshots = agentResult.viewports.map((v) => ({
         screenshot: v.screenshot,
@@ -929,7 +930,7 @@ export default function DatasetCollection() {
   };
 
   // FIX (Bug 8): Store textarea value in a ref instead of reading via
-  // document.getElementById â€” avoids crashes when modal unmounts first.
+  // document.getElementById — avoids crashes when modal unmounts first.
   const batchUrlInputRef = useRef<string>('');
 
   const handleBatchProcess = () => {
@@ -951,7 +952,7 @@ export default function DatasetCollection() {
         </div>
       ),
       onOk: () => {
-        // FIX (Bug 4b): Pass urls directly â€” setUrlQueue is async, processUrlQueue
+        // FIX (Bug 4b): Pass urls directly — setUrlQueue is async, processUrlQueue
         // would otherwise read the old empty state on the same render.
         const urls = batchUrlInputRef.current
           .split('\n')
@@ -994,7 +995,7 @@ export default function DatasetCollection() {
                 content (~200-1000 links)
               </li>
               <li>
-                <strong>ðŸ•·ï¸ Full Website Crawl:</strong> Recursively follows ALL
+                <strong>🕷️ Full Website Crawl:</strong> Recursively follows ALL
                 links to discover EVERY page on the website (comprehensive, may
                 take 10-30 minutes)
               </li>
@@ -1006,7 +1007,7 @@ export default function DatasetCollection() {
             </p>
           </div>
         ),
-        okText: 'ðŸ•·ï¸ Full Website Crawl',
+        okText: '🕷️ Full Website Crawl',
         cancelText: 'Deep Scan',
         onOk: async () => {
           await performRecursiveWebsiteCrawl(tab.id!, tab.url!);
@@ -1146,7 +1147,7 @@ export default function DatasetCollection() {
                 text.includes('load more') ||
                 text.includes('see more') ||
                 text.includes('show more') ||
-                text.includes('Ø²ÛŒØ§Ø¯Û Ø¯ÛŒÚ©Ú¾ÛŒÚº') ||
+                text.includes('زیادہ دیکھیں') ||
                 text.includes('aur dekhein')
               );
             });
@@ -1261,7 +1262,7 @@ export default function DatasetCollection() {
       const baseOrigin = startUrlObj.origin;
 
       Modal.confirm({
-        title: 'ðŸ•·ï¸ Full Website Crawl',
+        title: '🕷️ Full Website Crawl',
         width: 600,
         content: (
           <div style={{ marginTop: 16 }}>
@@ -1293,7 +1294,7 @@ export default function DatasetCollection() {
               </ul>
             </div>
             <p style={{ marginTop: 16, color: '#ff4d4f', fontSize: '12px' }}>
-              <strong>âš ï¸ Warning:</strong> This may take 10-30 minutes for large
+              <strong>⚠️ Warning:</strong> This may take 10-30 minutes for large
               websites and will discover thousands of pages. Make sure you have
               enough API credits.
             </p>
@@ -1475,7 +1476,7 @@ export default function DatasetCollection() {
               const links = discoveredLinks[0]?.result || [];
 
               // FIX (Bug 5): Use allDiscoveredUrls.has() Set lookup (O(1))
-              // instead of urlQueue.includes() which is O(n), causing O(nÂ²)
+              // instead of urlQueue.includes() which is O(n), causing O(n²)
               // performance on large crawls with 10,000+ URLs.
               for (const link of links) {
                 const normalized = normalizeUrl(link);
@@ -1516,8 +1517,8 @@ export default function DatasetCollection() {
 
           Modal.success({
             title: stopCrawlRef.current
-              ? 'â¸ï¸ Crawl Stopped Early'
-              : 'âœ… Full Website Crawl Complete!',
+              ? '⏸️ Crawl Stopped Early'
+              : '✅ Full Website Crawl Complete!',
             width: 700,
             content: (
               <div style={{ marginTop: 16 }}>
@@ -2102,7 +2103,7 @@ export default function DatasetCollection() {
 
       {/* Crawl Progress Modal */}
       <Modal
-        title="ðŸ•·ï¸ Auto Crawling Website..."
+        title="🕷️ Auto Crawling Website..."
         open={showCrawlModal}
         closable={false}
         maskClosable={false}
@@ -2253,7 +2254,7 @@ export default function DatasetCollection() {
             }
           >
             {isRecursiveCrawling
-              ? 'ðŸ•·ï¸ Crawling Website...'
+              ? '🕷️ Crawling Website...'
               : 'Batch Process (Auto Crawl)'}
           </Button>
           <Button
@@ -2346,7 +2347,7 @@ export default function DatasetCollection() {
           <Space direction="vertical" style={{ width: '100%' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Text strong style={{ fontSize: '16px' }}>
-                ðŸ•·ï¸ Full Website Crawl in Progress...
+                🕷️ Full Website Crawl in Progress...
               </Text>
               <Button
                 danger
@@ -2354,11 +2355,11 @@ export default function DatasetCollection() {
                 size="large"
                 onClick={() => {
                   stopCrawlRef.current = true;
-                  message.warning('â¸ Stopping after current page finishes â€” discovered links will be processed.');
+                  message.warning('⏸ Stopping after current page finishes — discovered links will be processed.');
                 }}
                 style={{ fontWeight: 'bold', fontSize: '14px' }}
               >
-                â¹ STOP & PROCESS NOW
+                ⏹ STOP & PROCESS NOW
               </Button>
             </div>
             <Row gutter={16}>
@@ -2397,7 +2398,7 @@ export default function DatasetCollection() {
               type="secondary"
               style={{ fontSize: '11px', display: 'block', color: '#ff4d4f' }}
             >
-              âš ï¸ Click "STOP & PROCESS NOW" at any time to halt crawling and immediately analyze all discovered links so far.
+              ⚠️ Click "STOP & PROCESS NOW" at any time to halt crawling and immediately analyze all discovered links so far.
             </Text>
           </Space>
         </Card>
@@ -2495,7 +2496,7 @@ export default function DatasetCollection() {
                         <div style={{ display: 'grid', gap: 6 }}>
                           <div>
                             <Text strong>Location: </Text>
-                            <Text type="secondary">{pattern.location || 'â€”'}</Text>
+                            <Text type="secondary">{pattern.location || '—'}</Text>
                           </div>
 
                           <div>
@@ -2504,7 +2505,7 @@ export default function DatasetCollection() {
                               style={{ margin: 0 }}
                               ellipsis={{ rows: 2, expandable: true, symbol: 'more' }}
                             >
-                              {pattern.description || 'â€”'}
+                              {pattern.description || '—'}
                             </Paragraph>
                           </div>
 
@@ -2524,7 +2525,7 @@ export default function DatasetCollection() {
                               }}
                               ellipsis={{ rows: 3, expandable: true, symbol: 'more' }}
                             >
-                              {pattern.evidence || 'â€”'}
+                              {pattern.evidence || '—'}
                             </Paragraph>
                           </div>
                         </div>
@@ -2571,7 +2572,7 @@ export default function DatasetCollection() {
                       onClick={() => setReviewingEntry(entry)}
                       style={{ background: '#722ed1', borderColor: '#722ed1' }}
                     >
-                      âœï¸ Manual Label
+                      ✏️ Manual Label
                     </Button>
                   </Space>
                 </div>

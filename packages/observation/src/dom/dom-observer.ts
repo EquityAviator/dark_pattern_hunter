@@ -33,15 +33,57 @@ export async function extractDOM(tabId: number): Promise<string> {
 }
 
 /**
- * Extract and truncate DOM HTML.
+ * Extract a compact, content-focused DOM excerpt from a tab.
+ *
+ * Truncating raw `outerHTML` spends the whole budget on `<head>` (scripts,
+ * styles, meta tags). Instead this clones `<body>` in the page, drops
+ * non-content elements and noisy attributes, collapses whitespace, and only
+ * then truncates — so the excerpt holds visible page content.
  *
  * @param tabId - The Chrome tab ID.
  * @param maxChars - Maximum characters to return (default 6000).
- * @returns Truncated DOM HTML.
+ * @returns Truncated, content-focused DOM HTML.
  */
 export async function extractTruncatedDOM(tabId: number, maxChars: number = 6000): Promise<string> {
-  const dom = await extractDOM(tabId);
-  return dom.substring(0, maxChars);
+  if (typeof chrome === 'undefined' || !chrome.scripting) {
+    throw new Error('chrome.scripting API not available');
+  }
+  const results = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: (limit: number) => {
+      const body = document.body;
+      if (!body) return '';
+      const clone = body.cloneNode(true) as HTMLElement;
+      // Reflect live form state (pre-ticked boxes are Bundling evidence).
+      // Done before any removal so live/clone element order still matches.
+      const liveInputs = body.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]');
+      const clonedInputs = clone.querySelectorAll<HTMLInputElement>('input[type="checkbox"], input[type="radio"]');
+      liveInputs.forEach((input, i) => {
+        if (input.checked) clonedInputs[i]?.setAttribute('checked', '');
+      });
+      clone
+        .querySelectorAll('script, style, noscript, template, iframe, svg, canvas, link, meta, object, embed')
+        .forEach((el) => el.remove());
+      // Drop comments.
+      const walker = document.createTreeWalker(clone, NodeFilter.SHOW_COMMENT);
+      const comments: Node[] = [];
+      while (walker.nextNode()) comments.push(walker.currentNode);
+      comments.forEach((c) => c.parentNode?.removeChild(c));
+      // Keep only attributes that carry meaning for dark-pattern evidence.
+      const keep = /^(id|class|role|aria-[\w-]+|alt|title|type|name|value|checked|selected|disabled|href|placeholder|for)$/i;
+      clone.querySelectorAll('*').forEach((el) => {
+        for (const attr of Array.from(el.attributes)) {
+          if (!keep.test(attr.name)) el.removeAttribute(attr.name);
+        }
+      });
+      return clone.outerHTML.replace(/\s+/g, ' ').substring(0, limit);
+    },
+    args: [maxChars],
+  });
+  if (!results || results.length === 0) {
+    throw new Error(`Failed to extract DOM from tab ${tabId}`);
+  }
+  return String(results[0].result ?? '');
 }
 
 /**

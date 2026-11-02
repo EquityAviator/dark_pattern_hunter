@@ -5,7 +5,8 @@
  *
  * Behavioral parity:
  *   - Uses `chrome.debugger.attach` + `Page.captureScreenshot`.
- *   - `scaleFactor: 1` forces DPR=1 (critical — without this, VLM bboxes drift 2× on Retina).
+ *   - `clip.scale: 1` requests CSS-pixel output; the reported size is always
+ *     read from the PNG itself, so HiDPI / scaled displays stay consistent.
  *   - Always detaches debugger in `finally`.
  *   - Falls back to `chrome.tabs.captureVisibleTab` if debugger attach fails.
  */
@@ -37,44 +38,96 @@ export async function captureTabScreenshot(tabId: number): Promise<Screenshot> {
     throw new Error('chrome.debugger API not available — must run in extension context');
   }
 
-  // Try the debugger path first (gives us scaleFactor:1 control).
+  // Try the debugger path first (gives us clip.scale control).
   try {
     await chrome.debugger.attach({ tabId }, '1.3');
     try {
+      // CSS-pixel geometry of the visible viewport. (The CDP command is
+      // `Page.getLayoutMetrics` — there is no `Emulation.getLayoutMetrics`.)
+      const metrics = (await chrome.debugger.sendCommand(
+        { tabId },
+        'Page.getLayoutMetrics',
+        {},
+      )) as {
+        cssVisualViewport?: { pageX: number; pageY: number; clientWidth: number; clientHeight: number };
+        cssLayoutViewport?: { pageX: number; pageY: number; clientWidth: number; clientHeight: number };
+      };
+      const vv = metrics.cssVisualViewport ?? metrics.cssLayoutViewport;
+
+      // Page.captureScreenshot has no top-level scale option — the output
+      // scale is set through `clip.scale`. Clip x/y are page (document) CSS px.
       const result = (await chrome.debugger.sendCommand(
         { tabId },
         'Page.captureScreenshot',
         {
           format: 'png',
-          quality: 90,
           fromSurface: true,
           captureBeyondViewport: false,
-          scaleFactor: 1, // CRITICAL: forces DPR=1 so VLM bboxes map 1:1.
+          ...(vv
+            ? {
+                clip: {
+                  x: vv.pageX,
+                  y: vv.pageY,
+                  width: vv.clientWidth,
+                  height: vv.clientHeight,
+                  scale: 1,
+                },
+              }
+            : {}),
         },
-      )) as { data: string; metadata?: { width?: number; height?: number } };
+      )) as { data: string };
 
-      // Get viewport dimensions via emulation.
-      const layout = (await chrome.debugger.sendCommand(
-        { tabId },
-        'Emulation.getLayoutMetrics',
-        {},
-      )) as { layoutViewport?: { clientWidth?: number; clientHeight?: number } };
-
-      const width = layout.layoutViewport?.clientWidth ?? result.metadata?.width ?? 1280;
-      const height = layout.layoutViewport?.clientHeight ?? result.metadata?.height ?? 720;
+      // Report the image's REAL pixel size (read from the PNG header), never
+      // the CSS viewport size — on HiDPI / scaled displays they differ, and
+      // every bbox downstream is validated and mapped against this size.
+      const size =
+        readPngSize(result.data) ??
+        (vv
+          ? { width: Math.round(vv.clientWidth), height: Math.round(vv.clientHeight) }
+          : { width: 1280, height: 720 });
 
       return {
         data: result.data,
-        size: { width, height },
+        size,
         capturedAt: new Date().toISOString(),
       };
     } finally {
-      await chrome.debugger.detach({ tabId });
+      await chrome.debugger.detach({ tabId }).catch(() => undefined);
     }
   } catch {
-    // Fall back to captureVisibleTab (requires activeTab, doesn't allow scaleFactor control).
+    // Fall back to captureVisibleTab (requires activeTab, captures at device resolution).
     return captureVisibleTabFallback(tabId);
   }
+}
+
+/**
+ * Read a PNG's pixel dimensions from its IHDR chunk.
+ *
+ * Works on raw base64 or a `data:` URL, in any JS context (no image decode).
+ * Returns `null` if the data is not a PNG.
+ */
+export function readPngSize(base64OrDataUrl: string): Size | null {
+  const comma = base64OrDataUrl.startsWith('data:') ? base64OrDataUrl.indexOf(',') : -1;
+  const base64 = comma >= 0 ? base64OrDataUrl.slice(comma + 1) : base64OrDataUrl;
+  // 24 header bytes = 32 base64 chars: signature(8) + length(4) + "IHDR"(4) + width(4) + height(4).
+  let header: string;
+  try {
+    header = atob(base64.slice(0, 32));
+  } catch {
+    return null;
+  }
+  if (header.length < 24 || header.slice(1, 4) !== 'PNG' || header.slice(12, 16) !== 'IHDR') {
+    return null;
+  }
+  const u32 = (o: number) =>
+    ((header.charCodeAt(o) << 24) |
+      (header.charCodeAt(o + 1) << 16) |
+      (header.charCodeAt(o + 2) << 8) |
+      header.charCodeAt(o + 3)) >>>
+    0;
+  const width = u32(16);
+  const height = u32(20);
+  return width > 0 && height > 0 ? { width, height } : null;
 }
 
 /**
@@ -82,8 +135,8 @@ export async function captureTabScreenshot(tabId: number): Promise<Screenshot> {
  *
  * Behaviorally equivalent: legacy fallback in `captureTabScreenshot`.
  *
- * Note: This doesn't allow `scaleFactor:1`, so on Retina displays the image
- * will be 2× the CSS dimensions. Callers should be aware of this.
+ * Note: this captures at device resolution, so on HiDPI displays the image is
+ * larger than the CSS viewport. The reported size is the real image size.
  */
 async function captureVisibleTabFallback(tabId: number): Promise<Screenshot> {
   if (typeof chrome === 'undefined' || !chrome.tabs?.captureVisibleTab) {
@@ -95,14 +148,12 @@ async function captureVisibleTabFallback(tabId: number): Promise<Screenshot> {
   }
   const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, {
     format: 'png',
-    quality: 90,
   });
   // Strip the `data:image/png;base64,` prefix.
   const base64 = dataUrl.split(',')[1] ?? dataUrl;
-  // We don't know dimensions without decoding; caller can call getImageDimensions().
   return {
     data: base64,
-    size: { width: 1280, height: 720 }, // Placeholder — caller should override.
+    size: readPngSize(base64) ?? { width: 1280, height: 720 },
     capturedAt: new Date().toISOString(),
   };
 }

@@ -14,6 +14,7 @@
 
 import {
   type DPHAIConfig,
+  AI_STORAGE_KEYS as DPH_AI_STORAGE_KEYS,
   OPENROUTER_FREE_MODELS,
   getAIConfig as getDPHAIConfig,
   saveAIConfig as saveDPHAIConfig,
@@ -71,9 +72,13 @@ function migrateOnce(): Promise<void> {
 
         // 2. Legacy UI camelCase keys → `dph-ai-*`.
         const legacyKeys = Object.values(AI_STORAGE_KEYS);
-        const existing = await getDPHAIConfig();
-        const alreadyConfigured =
-          existing.provider !== 'openai' || !!existing.apiKey || !!existing.modelName;
+        // "Already configured" = some dph-ai-* key is actually stored. (Reading
+        // through getDPHAIConfig() can't tell: it fills in defaults such as
+        // modelName 'gpt-4o', which made every legacy config look migrated
+        // and caused the legacy keys to be deleted without being copied.)
+        const dphKeys = Object.values(DPH_AI_STORAGE_KEYS);
+        const storedDph = await chrome.storage.local.get(dphKeys);
+        const alreadyConfigured = dphKeys.some((k) => storedDph[k] !== undefined);
         const old = await chrome.storage.local.get(legacyKeys);
         const hasOld = legacyKeys.some((k) => old[k] !== undefined);
         if (!hasOld) return;
@@ -161,7 +166,8 @@ function toDPHConfig(ui: AIConfig, current: DPHAIConfig): Partial<DPHAIConfig> {
     ...base,
     provider: 'openai',
     apiKey: ui.openaiApiKey ?? current.apiKey,
-    modelName: 'gpt-4o',
+    // Keep a previously chosen OpenAI model instead of resetting it on every save.
+    modelName: current.provider === 'openai' && current.modelName ? current.modelName : 'gpt-4o',
   };
 }
 

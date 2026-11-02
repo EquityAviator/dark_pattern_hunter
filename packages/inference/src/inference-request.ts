@@ -24,6 +24,9 @@ import type {
  */
 export type DetectionLanguage = 'english' | 'urdu';
 
+/** Coordinate space the prompt asks the model to return bboxes in. */
+export type BboxSpace = 'auto' | 'normalized01000' | 'pixelXYWH';
+
 /**
  * Which prompt variant to use.
  *
@@ -91,8 +94,10 @@ export interface DetectionRequest {
    *   large images, pixel corners otherwise).
    * - `normalized01000` — the prompt explicitly requires `[x1,y1,x2,y2]` in
    *   0–1000 normalized space (Live Guard prompt); always convert.
+   * - `pixelXYWH` — the prompt explicitly requires `[x, y, width, height]` in
+   *   image pixels (viewport + dataset prompts); take it as-is (clamped only).
    */
-  readonly bboxSpace?: 'auto' | 'normalized01000';
+  readonly bboxSpace?: BboxSpace;
   /** Resolved model configuration (provider, model name, vlMode, etc.). */
   readonly modelConfig: DPHModelConfig;
 }

@@ -18,6 +18,7 @@ export type {
 
 // Request / response types.
 export type {
+  BboxSpace,
   DetectionLanguage,
   DetectionPromptVariant,
   DetectionRequest,

@@ -7,10 +7,14 @@
  * Behavioral parity:
  *   - For each detection, check if the same category appears in another viewport.
  *   - If yes (scroll delta < 400px), boost confidence by +0.1 (cap 1.0).
+ *
+ * Vertical distance is measured in page-document CSS pixels (via each
+ * detection's `captureContext`), not with an assumed fixed viewport height.
  */
 
 import type { DarkPatternDetection } from '@darkpatternhunter/domain';
 import { boostConfidence } from '@darkpatternhunter/domain';
+import { detectionPageBox } from './page-space.js';
 
 /** Confidence boost for cross-viewport confirmation. */
 export const CROSS_VIEWPORT_CONFIRMATION_BOOST = 0.1;
@@ -29,6 +33,7 @@ export const CROSS_VIEWPORT_SCROLL_DELTA_THRESHOLD = 400;
 export function applyCrossViewportVerification(
   detections: readonly DarkPatternDetection[],
 ): DarkPatternDetection[] {
+  const pageY = new Map(detections.map((d) => [d, detectionPageBox(d).y]));
   return detections.map((d) => {
     // Find detections of the same type in another viewport.
     const sameTypeInOtherViewport = detections.filter(
@@ -36,8 +41,7 @@ export function applyCrossViewportVerification(
         other !== d &&
         other.category === d.category &&
         other.viewportIndex !== d.viewportIndex &&
-        Math.abs((other.bbox.y + (other.viewportIndex * 720)) - (d.bbox.y + (d.viewportIndex * 720))) <
-          CROSS_VIEWPORT_SCROLL_DELTA_THRESHOLD,
+        Math.abs(pageY.get(other)! - pageY.get(d)!) < CROSS_VIEWPORT_SCROLL_DELTA_THRESHOLD,
     );
 
     if (sameTypeInOtherViewport.length > 0) {

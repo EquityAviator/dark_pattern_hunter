@@ -10,10 +10,14 @@
  *     any ticking timer / nagging popup bbox from the temporal observer.
  *   - If overlap: +0.05 confidence (cap 1.0), mark `temporalConfirmed: true`.
  *   - If no overlap: mark `temporalConfirmed: false` + add `reviewNote`.
+ *
+ * Temporal boxes are page-document CSS pixels, so each detection's bbox is
+ * mapped into page space (via its `captureContext`) before the IoU test.
  */
 
-import type { DarkPatternDetection, DetectionConfidence, TemporalEvidence } from '@darkpatternhunter/domain';
-import { asDarkPatternCategory, asDetectionConfidence, bboxIoU, boostConfidence } from '@darkpatternhunter/domain';
+import type { DarkPatternDetection, TemporalEvidence } from '@darkpatternhunter/domain';
+import { bboxIoU, boostConfidence } from '@darkpatternhunter/domain';
+import { detectionPageBox } from './page-space.js';
 
 /** Categories that benefit from temporal cross-check. */
 export const TEMPORAL_CROSS_CHECK_CATEGORIES = new Set([
@@ -55,8 +59,9 @@ export function applyTemporalCrossCheck(
         : temporalEvidence.naggingPopups.map((p) => p.bbox);
 
     // Check if any temporal bbox overlaps with the detection's bbox.
+    const pageBox = detectionPageBox(d);
     const hasOverlap = temporalBboxes.some(
-      (tempBbox) => bboxIoU(d.bbox, tempBbox) >= TEMPORAL_OVERLAP_IOU_THRESHOLD,
+      (tempBbox) => bboxIoU(pageBox, tempBbox) >= TEMPORAL_OVERLAP_IOU_THRESHOLD,
     );
 
     if (hasOverlap) {

@@ -78,16 +78,21 @@ async function upsertAssetRow(params: {
   byte_size?: number;
   sha256?: string;
 }): Promise<string> {
+  // Upsert on (bucket, path): re-syncing an entry re-uploads the same paths,
+  // and a plain insert violates dataset_assets_bucket_path_uidx.
   const { data, error } = await supabase
     .from('dataset_assets')
-    .insert({
-      kind: params.kind,
-      bucket: params.bucket,
-      path: params.path,
-      mime_type: params.mime_type ?? null,
-      byte_size: params.byte_size ?? null,
-      sha256: params.sha256 ?? null,
-    })
+    .upsert(
+      {
+        kind: params.kind,
+        bucket: params.bucket,
+        path: params.path,
+        mime_type: params.mime_type ?? null,
+        byte_size: params.byte_size ?? null,
+        sha256: params.sha256 ?? null,
+      },
+      { onConflict: 'bucket,path' },
+    )
     .select('id')
     .single();
   if (error) throw new Error(error.message);
@@ -193,7 +198,16 @@ export async function upsertDatasetEntryRemote(entry: DatasetEntry): Promise<voi
     }
   }
 
-  // 4) Accepted verified labels
+  // 4) Accepted verified labels — replace this entry's verified rows so a
+  //    re-sync doesn't duplicate them.
+  {
+    const { error } = await supabase
+      .from('dataset_labels')
+      .delete()
+      .eq('entry_id', cleaned.id)
+      .eq('source', 'verified');
+    if (error) throw new Error(error.message);
+  }
   if (cleaned.verified_labels?.length) {
     for (const v of cleaned.verified_labels) {
       const region = { x: v.bbox[0], y: v.bbox[1], width: v.bbox[2], height: v.bbox[3] };

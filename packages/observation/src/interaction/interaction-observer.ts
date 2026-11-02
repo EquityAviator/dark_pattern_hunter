@@ -87,12 +87,16 @@ export async function discoverInteractiveElements(
           selector = el.tagName.toLowerCase();
         }
 
+        // Scroll offset that puts the element in the upper third of the
+        // viewport — where the "after click" screenshot is taken. (The page
+        // scroll at discovery time is unrelated to where the element is.)
+        const docTop = rect.top + window.scrollY;
         candidates.push({
           selector,
           description: text,
           priority,
-          bbox: [rect.left, rect.top + window.scrollY, rect.width, rect.height],
-          scrollY: window.scrollY,
+          bbox: [rect.left, docTop, rect.width, rect.height],
+          scrollY: Math.max(0, Math.round(docTop - window.innerHeight / 3)),
         });
       }
 

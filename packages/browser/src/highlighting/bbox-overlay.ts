@@ -59,9 +59,10 @@ export function createHighlightOverlay(
   const snappedBbox = snapToElement(docBbox);
   const finalBbox = snappedBbox ?? docBbox;
 
-  // Position the overlay.
-  container.style.left = `${finalBbox.x}px`;
-  container.style.top = `${finalBbox.y}px`;
+  // Position the overlay. `.dph-highlight` is `position: fixed`, so place it
+  // in viewport space now; scroll-sync keeps it there on later scrolls.
+  container.style.left = `${finalBbox.x - window.scrollX}px`;
+  container.style.top = `${finalBbox.y - window.scrollY}px`;
   container.style.width = `${finalBbox.width}px`;
   container.style.height = `${finalBbox.height}px`;
   container.style.borderColor = SEVERITY_COLORS[detection.severity] ?? SEVERITY_COLORS.medium;

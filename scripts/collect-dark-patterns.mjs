@@ -22,12 +22,26 @@
  *   node scripts/collect-dark-patterns.mjs https://www.telemart.pk --show-browser
  */
 
-// Load env vars from .env.bridge (legacy name kept for user convenience) or .env
-for (const envFile of ['../.env.bridge', '../.env']) {
-  try {
-    const { config } = await import('dotenv');
-    config({ path: new URL(envFile, import.meta.url).pathname });
-  } catch {}
+// Load env vars from .env.bridge (legacy name kept for user convenience) or .env.
+// fileURLToPath (not URL.pathname) so Windows paths resolve to `C:\...`.
+// Node >= 20.12 has a built-in loader; older Node falls back to `dotenv`.
+{
+  const { fileURLToPath: toPath } = await import('node:url');
+  const { existsSync } = await import('node:fs');
+  for (const envFile of ['../.env.bridge', '../.env']) {
+    const envPath = toPath(new URL(envFile, import.meta.url));
+    if (!existsSync(envPath)) continue;
+    try {
+      if (typeof process.loadEnvFile === 'function') {
+        process.loadEnvFile(envPath);
+      } else {
+        const { config } = await import('dotenv');
+        config({ path: envPath });
+      }
+    } catch (err) {
+      console.warn(`⚠ Could not load ${envPath}: ${err?.message ?? err}`);
+    }
+  }
 }
 
 const { chromium } = await import('playwright');
@@ -166,6 +180,8 @@ async function collectDarkPatterns(url, { headless = true } = {}) {
         imageHeight: 900,
         language: 'english',
         promptVariant: screenshot ? 'dataset' : 'dom-only',
+        // The dataset prompt asks for [x, y, width, height] in image pixels.
+        bboxSpace: screenshot ? 'pixelXYWH' : 'auto',
         taxonomy: TAXONOMY_ENTRIES,
         scanSessionId: entryId,
         modelConfig,

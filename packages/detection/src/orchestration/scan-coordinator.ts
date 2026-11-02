@@ -109,10 +109,13 @@ export class ScanCoordinator {
     }
 
     let finalDetections = allDetections;
+    // Interaction captures are kept alongside the scan captures so every
+    // detection's viewportIndex resolves to a stored screenshot.
+    let allCaptures: readonly ViewportCapture[] = viewportCaptures;
 
     if (opts.doInteractions && interactionCandidates.length > 0) {
       log(`Phase 3: Interacting with ${Math.min(interactionCandidates.length, opts.maxInteractions)} elements`);
-      const interactionDetections = await this.runInteractions(
+      const interaction = await this.runInteractions(
         tabId,
         interactionCandidates,
         dom,
@@ -121,9 +124,11 @@ export class ScanCoordinator {
         temporalEvidence,
         taxonomy,
         opts.maxInteractions,
+        nextCaptureIndex(viewportCaptures),
         log,
       );
-      finalDetections = [...finalDetections, ...interactionDetections];
+      finalDetections = [...finalDetections, ...interaction.detections];
+      allCaptures = [...viewportCaptures, ...interaction.captures];
     }
 
     log('Phase 4: Finalizing');
@@ -139,7 +144,7 @@ export class ScanCoordinator {
 
     return {
       ...session,
-      viewportCaptures,
+      viewportCaptures: allCaptures,
       interactionCandidates,
       visitedInteractions: [],
       detections: finalDetections,
@@ -183,12 +188,7 @@ export class ScanCoordinator {
       imageHeight: cap.size.height,
       language: this.options.language ?? 'english',
       promptVariant: this.options.promptVariant ?? 'viewport',
-      // The Live Guard prompt requires 0–1000 normalized corner coords; every
-      // other variant uses image-pixel [x, y, w, h] with auto heuristics.
-      bboxSpace:
-        (this.options.promptVariant ?? 'viewport') === 'live-guard'
-          ? 'normalized01000'
-          : 'auto',
+      bboxSpace: bboxSpaceForVariant(this.options.promptVariant ?? 'viewport'),
       taxonomy,
       scanSessionId,
       temporalEvidence,
@@ -233,9 +233,11 @@ export class ScanCoordinator {
     temporalEvidence: TemporalEvidence | undefined,
     taxonomy: readonly TaxonomyEntry[],
     maxInteractions: number,
+    firstCaptureIndex: number,
     log: (msg: string) => void,
-  ): Promise<DarkPatternDetection[]> {
+  ): Promise<{ detections: DarkPatternDetection[]; captures: ViewportCapture[] }> {
     const detections: DarkPatternDetection[] = [];
+    const captures: ViewportCapture[] = [];
     let interactionCount = 0;
 
     for (const candidate of candidates) {
@@ -252,9 +254,10 @@ export class ScanCoordinator {
       const cap = await this.captureViewportAtFn(
         tabId,
         candidate.scrollY,
-        100 + interactionCount,
+        firstCaptureIndex + interactionCount - 1,
         `After clicking "${candidate.description}"`,
       );
+      captures.push(cap);
 
       const interactionDetections = await this.detectInViewport(
         cap,
@@ -267,7 +270,7 @@ export class ScanCoordinator {
       detections.push(...interactionDetections);
     }
 
-    return detections;
+    return { detections, captures };
   }
 }
 
@@ -330,6 +333,29 @@ function applyNMSPerViewport(detections: readonly DarkPatternDetection[]): DarkP
     out.push(...applyNMS(byViewport.get(idx)!));
   }
   return out;
+}
+
+/**
+ * The bbox coordinate space each prompt variant asks the model for.
+ * Live Guard: [x1,y1,x2,y2] in 0–1000; viewport + dataset: [x,y,w,h] pixels.
+ */
+export function bboxSpaceForVariant(
+  variant: NonNullable<DetectionRequest['promptVariant']>,
+): NonNullable<DetectionRequest['bboxSpace']> {
+  switch (variant) {
+    case 'live-guard':
+      return 'normalized01000';
+    case 'viewport':
+    case 'dataset':
+      return 'pixelXYWH';
+    default:
+      return 'auto';
+  }
+}
+
+/** First free capture index after the scan captures (interaction captures follow them). */
+function nextCaptureIndex(captures: readonly ViewportCapture[]): number {
+  return captures.reduce((max, c) => Math.max(max, c.index + 1), 0);
 }
 
 function sleep(ms: number): Promise<void> {

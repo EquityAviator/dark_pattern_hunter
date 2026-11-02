@@ -73,6 +73,11 @@ function ragPatternToDetection(raw: unknown, scanSessionId: string): DarkPattern
       ? { x: bboxArr[0], y: bboxArr[1], width: bboxArr[2], height: bboxArr[3], source: 'vlm' as const }
       : { x: 0, y: 0, width: 0, height: 0, source: 'vlm' as const };
   const severity = (p.severity as DarkPatternDetection['severity']) || 'medium';
+  const ctx = p.captureContext as DarkPatternDetection['captureContext'] | undefined;
+  const captureContext =
+    ctx && typeof ctx.scrollY === 'number' && typeof ctx.devicePixelRatio === 'number'
+      ? ctx
+      : undefined;
   return {
     id: `rag-${scanSessionId}-${Math.random().toString(36).slice(2, 8)}`,
     category: category as DarkPatternDetection['category'],
@@ -90,6 +95,7 @@ function ragPatternToDetection(raw: unknown, scanSessionId: string): DarkPattern
     supportingEvidence: [],
     model: (p.model as string) ?? 'rag-restore',
     createdAt: new Date().toISOString(),
+    captureContext,
   };
 }
 
@@ -175,6 +181,8 @@ export class LiveGuardController {
         evidence: d.evidence,
         confidence: d.confidence,
         bbox: [d.bbox.x, d.bbox.y, d.bbox.width, d.bbox.height],
+        // Needed to map the image-space bbox back onto the page on restore.
+        captureContext: d.captureContext,
         model: d.model,
       })),
     ).catch((e) => debug('RAG store failed:', e));
