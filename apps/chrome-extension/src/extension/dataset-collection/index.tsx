@@ -62,6 +62,7 @@ import {
 } from '../../utils/datasetDB';
 import { filterByConfidence } from '../../utils/autoLabeling';
 import LabelReviewPanel from './LabelReviewPanel';
+import JourneyBatchCard from './JourneyBatchCard';
 import { cropImageFromBbox } from '../../utils/imageCrop';
 import {
   getSiteName,
@@ -2342,6 +2343,8 @@ export default function DatasetCollection() {
         </Space>
       </div>
 
+      <JourneyBatchCard disabled={!readyState.isReady} onEntriesAdded={() => void loadEntries()} />
+
       {crawlProgress && (
         <Card style={{ marginBottom: 16, border: '2px solid #ff4d4f', background: '#fff1f0' }}>
           <Space direction="vertical" style={{ width: '100%' }}>
@@ -2554,6 +2557,24 @@ export default function DatasetCollection() {
                   </div>
                   );
                 })()}
+                {entry.journey && (
+                  <div style={{ marginTop: 8 }}>
+                    <Space size={4} wrap>
+                      <Tag color="geekblue">
+                        Journey {entry.journey.scriptId} · step {entry.journey.stepIndex + 1}/{entry.journey.stepCount}
+                      </Tag>
+                      {entry.journey.milestones.map((m) => (
+                        <Tag key={m}>{m}</Tag>
+                      ))}
+                    </Space>
+                    {entry.journey.flowFindings.map((f) => (
+                      <Text key={f.id} style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
+                        <Tag color={f.strength === 'proven' ? 'red' : 'gold'}>{f.category}</Tag>
+                        {f.title}
+                      </Text>
+                    ))}
+                  </div>
+                )}
                 <div style={{ marginTop: 8 }}>
                   <Space>
                     <Tag color={entry.status === 'verified' ? 'green' : entry.status === 'auto' ? 'blue' : 'default'}>

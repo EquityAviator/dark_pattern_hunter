@@ -41,7 +41,9 @@ import { captureTabScreenshot, scrollToY } from '@darkpatternhunter/observation'
 
 import { getActiveModelConfig, getRateLimitDelay } from '../utils/aiConfig'
 import { DEFAULT_SYSTEM_PROMPT_CHARS, MultiPageAgent } from './MultiPageAgent'
+import { addJourneyToDataset } from './journeyDataset'
 import { recheckPages, runVisionDetection } from './journeyPostProcess'
+import { type JourneySummary, saveJourney } from './journeyStore'
 
 /** Max viewports captured for an 'all-viewports' milestone. */
 const MAX_VIEWPORTS_PER_MILESTONE = 4
@@ -78,7 +80,11 @@ export class JourneyRunner extends EventTarget {
 	async start(
 		script: JourneyScript,
 		start: { tabId: number; url: string },
-		options: { vision?: boolean } = {}
+		options: {
+			vision?: boolean
+			/** Also add the journey's pages to Dataset Collection when it ends. */
+			addToDataset?: boolean
+		} = {}
 	): Promise<JourneyRecord> {
 		if (this.running) throw new Error('A journey is already running.')
 
@@ -108,6 +114,7 @@ export class JourneyRunner extends EventTarget {
 		this.terminalReached = false
 		this.stopReason = ''
 		this.cancelAnalysis = false
+		this.saved = null
 		this.lastMilestones = []
 		this.doneRefusals = 0
 		this.record = {
@@ -120,6 +127,7 @@ export class JourneyRunner extends EventTarget {
 			steps: [],
 			blockedActions: [],
 			promptPlan: this.contextInfo,
+			modelName: model.modelName,
 		}
 		this.emit()
 
@@ -196,6 +204,7 @@ export class JourneyRunner extends EventTarget {
 			this.agent = null
 		}
 		await this.postProcess(model, options.vision ?? true)
+		await this.persist(options.addToDataset ?? false)
 		return this.record!
 	}
 
@@ -267,6 +276,22 @@ export class JourneyRunner extends EventTarget {
 		} finally {
 			this.update({ analysing: false })
 		}
+	}
+
+	/** Last persistence result (shown by the panel). */
+	saved: { summary?: JourneySummary; datasetEntries?: number; error?: string } | null = null
+
+	/** Save the finished journey to the journey store (and optionally the dataset). */
+	private async persist(addToDataset: boolean): Promise<void> {
+		if (!this.record) return
+		try {
+			const summary = await saveJourney(this.record)
+			const ids = addToDataset ? await addJourneyToDataset(this.record) : []
+			this.saved = { summary: { ...summary, datasetEntryIds: ids.length ? ids : summary.datasetEntryIds }, datasetEntries: ids.length }
+		} catch (error) {
+			this.saved = { error: error instanceof Error ? error.message : String(error) }
+		}
+		this.dispatchEvent(new CustomEvent('saved', { detail: this.saved }))
 	}
 
 	private update(patch: Partial<JourneyRecord>): void {

@@ -1,19 +1,20 @@
 /**
  * Journey mode panel (beta) — multi-page dark-pattern journeys.
  *
- * Starts a journey script on the active tab, streams the step timeline
- * (actions, milestones, captures, blocked commit actions), shows what the
- * journey found (flow findings, price ledger, vision detections on the
- * captures) and exports the journey record as JSON.
+ * Starts a journey script on the active tab and shows the live record
+ * (results, step timeline). Finished journeys are saved automatically; the
+ * history list reopens them, adds them to Dataset Collection or exports them.
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Checkbox, Collapse, Image, Select, Space, Tag, Timeline, Typography } from 'antd';
-import { DownloadOutlined, NodeIndexOutlined, StopOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Checkbox, Collapse, Select, Space, Tag, Typography, message } from 'antd';
+import { ArrowLeftOutlined, NodeIndexOutlined, StopOutlined } from '@ant-design/icons';
 import { JOURNEY_SCRIPTS, type JourneyRecord } from '@darkpatternhunter/agent';
 import type { AIReadyState } from '../../hooks/useGlobalAIConfig';
 import { JourneyRunner } from '../../agent/JourneyRunner';
-import { JourneyResults } from './JourneyResults';
+import type { JourneySummary } from '../../agent/journeyStore';
+import { JourneyHistory } from './JourneyHistory';
+import { JourneyRecordView } from './JourneyRecordView';
 
 const { Text, Paragraph } = Typography;
 
@@ -23,45 +24,31 @@ export interface JourneyPanelProps {
   readonly readyState: AIReadyState;
 }
 
-const STATUS_COLOR: Record<JourneyRecord['status'], string> = {
-  idle: 'default',
-  running: 'processing',
-  completed: 'success',
-  stopped: 'warning',
-  error: 'error',
-};
-
-function describeAction(step: JourneyRecord['steps'][number], isLast: boolean): string {
-  if (!step.action) return 'Start';
-  // A done that was not the last step was refused by the done guard.
-  if (step.action.tool === 'done' && !isLast) return 'done (refused: journey not finished, agent told to continue)';
-  const input = step.action.input as Record<string, unknown> | undefined;
-  const detail = input && Object.keys(input).length ? ` ${JSON.stringify(input)}` : '';
-  return `${step.action.tool}${detail}`;
-}
-
-function downloadJson(record: JourneyRecord, json: string) {
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${record.id}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
   const runner = useMemo(() => new JourneyRunner(), []);
   const [record, setRecord] = useState<JourneyRecord | null>(null);
+  const [liveDatasetIds, setLiveDatasetIds] = useState<string[]>([]);
+  const [viewing, setViewing] = useState<{ record: JourneyRecord; summary: JourneySummary } | null>(null);
+  const [historyKey, setHistoryKey] = useState(0);
   const [scriptId, setScriptId] = useState(JOURNEY_SCRIPTS[0]!.id);
   const [error, setError] = useState<string | null>(null);
   const [vision, setVision] = useState(true);
+  const [addToDataset, setAddToDataset] = useState(false);
 
   useEffect(() => {
     const onUpdate = (e: Event) => setRecord({ ...(e as CustomEvent<JourneyRecord>).detail });
+    const onSaved = (e: Event) => {
+      const saved = (e as CustomEvent<JourneyRunner['saved']>).detail;
+      if (saved?.error) message.warning(`Journey not saved: ${saved.error}`);
+      if (saved?.datasetEntries) message.success(`Journey saved and ${saved.datasetEntries} page(s) added to the dataset`);
+      setLiveDatasetIds(saved?.summary?.datasetEntryIds ?? []);
+      setHistoryKey((k) => k + 1);
+    };
     runner.addEventListener('update', onUpdate);
+    runner.addEventListener('saved', onSaved);
     return () => {
       runner.removeEventListener('update', onUpdate);
+      runner.removeEventListener('saved', onSaved);
       void runner.stop();
     };
   }, [runner]);
@@ -73,14 +60,14 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
   const start = async () => {
     if (tabId === null) return;
     setError(null);
+    setViewing(null);
+    setLiveDatasetIds([]);
     try {
-      await runner.start(script, { tabId, url }, { vision });
+      await runner.start(script, { tabId, url }, { vision, addToDataset });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
-
-  const captures = record?.steps.filter((s) => s.screenshots.length > 0) ?? [];
 
   return (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
@@ -138,6 +125,9 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
           <Checkbox checked={vision} disabled={running} onChange={(e) => setVision(e.target.checked)}>
             <Text style={{ fontSize: 12 }}>Also scan captured pages with the vision model</Text>
           </Checkbox>
+          <Checkbox checked={addToDataset} disabled={running} onChange={(e) => setAddToDataset(e.target.checked)}>
+            <Text style={{ fontSize: 12 }}>Add the captured pages to Dataset Collection when finished</Text>
+          </Checkbox>
           <Space>
             <Button
               type="primary"
@@ -151,105 +141,40 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
             <Button icon={<StopOutlined />} disabled={!running} onClick={() => void runner.stop()}>
               Stop
             </Button>
-            <Button
-              icon={<DownloadOutlined />}
-              disabled={!record || running}
-              onClick={() => record && downloadJson(record, runner.exportJson())}
-            >
-              Export
-            </Button>
           </Space>
         </Space>
       </Card>
 
       {error && <Alert type="error" showIcon closable message="Journey failed to start" description={error} />}
 
-      {record && <JourneyResults record={record} />}
-
-      {record && (
-        <Card
-          size="small"
-          title={
-            <Space>
-              <span>Journey</span>
-              <Tag color={STATUS_COLOR[record.status]}>{record.status}</Tag>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                {record.steps.length} steps · {captures.length} captures
-              </Text>
-            </Space>
-          }
-        >
-          {record.promptPlan && (
-            <Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 6 }}>
-              Model context {record.promptPlan.contextTokens.toLocaleString()} tokens ·{' '}
-              {record.promptPlan.compact ? 'compact prompt' : 'full prompt'} · page up to{' '}
-              {record.promptPlan.pageChars.toLocaleString()} chars · last {record.promptPlan.historySteps} steps
-              {record.promptPlan.thinkingTokens > 0 &&
-                ` · thinking on (${record.promptPlan.thinkingTokens.toLocaleString()} tokens reserved)`}
-              {(record.noThinkSteps ?? 0) > 0 && ` · ${record.noThinkSteps} step(s) re-asked with thinking off`}
-            </Text>
-          )}
-          {record.outcome && (
-            <Paragraph
-              style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}
-              type={record.status === 'error' ? 'danger' : undefined}
-            >
-              {record.outcome}
-            </Paragraph>
-          )}
-          {record.blockedActions.map((b, i) => (
-            <Alert
-              key={i}
-              type={b.stop ? 'info' : 'warning'}
-              showIcon
-              style={{ marginBottom: 8, fontSize: 12 }}
-              message={b.stop ? `Stop point: ${b.reason}` : `Refused: ${b.reason}`}
-            />
-          ))}
-          <Timeline
-            items={record.steps.map((step) => ({
-              key: step.index,
-              color: step.screenshots.length > 0 ? 'blue' : 'gray',
-              children: (
-                <Space direction="vertical" size={2} style={{ width: '100%' }}>
-                  <Space wrap size={4}>
-                    <Text style={{ fontSize: 12 }} strong>
-                      {describeAction(step, step.index === record.steps.length - 1)}
-                    </Text>
-                    {step.milestones.map((m) => (
-                      <Tag key={m} color="geekblue" style={{ fontSize: 11 }}>
-                        {m}
-                      </Tag>
-                    ))}
-                  </Space>
-                  <Text type="secondary" style={{ fontSize: 11 }} ellipsis>
-                    {step.url}
-                  </Text>
-                  {step.reflection?.memory && (
-                    <Text style={{ fontSize: 11 }}>{step.reflection.memory}</Text>
-                  )}
-                  {step.screenshots.length > 0 && (
-                    <Image.PreviewGroup>
-                      <Space wrap size={4}>
-                        {step.screenshots.map((s, i) => (
-                          <Image
-                            key={i}
-                            width={64}
-                            src={`data:image/png;base64,${s.data}`}
-                            alt={`capture ${i + 1}`}
-                          />
-                        ))}
-                      </Space>
-                    </Image.PreviewGroup>
-                  )}
-                </Space>
-              ),
-            }))}
+      {viewing ? (
+        <>
+          <Button size="small" icon={<ArrowLeftOutlined />} onClick={() => setViewing(null)}>
+            {record ? 'Back to the current journey' : 'Close saved journey'}
+          </Button>
+          <JourneyRecordView
+            record={viewing.record}
+            datasetEntryIds={viewing.summary.datasetEntryIds}
+            onAddedToDataset={(ids) => {
+              setViewing({ ...viewing, summary: { ...viewing.summary, datasetEntryIds: ids } });
+              setHistoryKey((k) => k + 1);
+            }}
           />
-        </Card>
+        </>
+      ) : (
+        record && (
+          <JourneyRecordView
+            record={record}
+            datasetEntryIds={liveDatasetIds}
+            onAddedToDataset={(ids) => {
+              setLiveDatasetIds(ids);
+              setHistoryKey((k) => k + 1);
+            }}
+          />
+        )
       )}
 
-      {!record && (
+      {!record && !viewing && (
         <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
           Journey mode lets an agent walk a multi-page flow on this site (purchase funnel,
           sign-up, cancellation, popups, games), captures every milestone page and then checks
@@ -258,6 +183,22 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
           never places an order, submits a form or confirms a cancellation.
         </Paragraph>
       )}
+
+      <Collapse
+        size="small"
+        items={[
+          {
+            key: 'history',
+            label: <Text style={{ fontSize: 12 }}>Saved journeys</Text>,
+            children: (
+              <JourneyHistory
+                refreshKey={historyKey}
+                onOpen={(r, summary) => setViewing({ record: r, summary })}
+              />
+            ),
+          },
+        ]}
+      />
     </Space>
   );
 }

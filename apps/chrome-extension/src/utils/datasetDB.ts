@@ -2,6 +2,7 @@ import {
   IndexedDBManager,
   withErrorHandling,
 } from '@darkpatternhunter/persistence';
+import type { JourneyDatasetMeta } from '@darkpatternhunter/agent';
 import JSZip from 'jszip';
 import {
   isDatasetCloudSyncEnabled,
@@ -120,6 +121,8 @@ export interface DatasetEntry {
   /** Temporal evidence captured by the MutationObserver during the agent loop dwell period.
    *  Optional — missing on entries created before this feature was added. */
   temporal_context?: TemporalContext;
+  /** Set on entries made from a Journey-mode run: path, milestones and multi-page findings. */
+  journey?: JourneyDatasetMeta;
   metadata?: {
     pageTitle?: string;
     viewport?: { width: number; height: number };
@@ -173,6 +176,8 @@ interface IndexedDBDatasetEntry {
   // Per-viewport screenshots (each = one YOLO training image)
   viewport_screenshots?: DatasetEntry['viewport_screenshots'];
   temporal_context?: TemporalContext;
+  /** Set on entries made from a Journey-mode run: path, milestones and multi-page findings. */
+  journey?: JourneyDatasetMeta;
   metadata?: {
     pageTitle?: string;
     viewport?: { width: number; height: number };
@@ -224,6 +229,7 @@ export const getDatasetEntries = async (): Promise<DatasetEntry[]> => {
           patterns: entry.patterns || [],
           viewport_screenshots: entry.viewport_screenshots,
           temporal_context: entry.temporal_context,
+          journey: entry.journey,
           metadata: entry.metadata,
           summary: entry.summary,
         }));
@@ -249,6 +255,7 @@ export const storeDatasetEntry = async (entry: DatasetEntry): Promise<void> => {
       patterns: entry.patterns || [],
       viewport_screenshots: entry.viewport_screenshots,
       temporal_context: entry.temporal_context,
+      journey: entry.journey,
       metadata: entry.metadata,
       summary: entry.summary,
     };
@@ -366,6 +373,8 @@ export interface DatasetTrainingEntry {
   viewport_screenshots?: DatasetEntry['viewport_screenshots'];
   /** Temporal evidence from MutationObserver (when present). */
   temporal_context?: TemporalContext;
+  /** Set on entries made from a Journey-mode run: path, milestones and multi-page findings. */
+  journey?: JourneyDatasetMeta;
 }
 
 export interface DatasetTrainingExport {
@@ -496,6 +505,7 @@ export const exportDatasetAsTrainingJSON = async (
     labels: collectTrainingLabels(e),
     viewport_screenshots: includeViewportScreenshots ? e.viewport_screenshots : undefined,
     temporal_context: e.temporal_context,
+    journey: e.journey,
   }));
 
   const payload: DatasetTrainingExport = {

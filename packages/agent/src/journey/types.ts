@@ -180,6 +180,8 @@ export interface JourneyRecord {
 	outcome?: string
 	blockedActions: { at: string; tool: string; reason: string; stop: boolean; elementText?: string }[]
 	rechecks?: RecheckRecord[]
+	/** Model that navigated (and ran vision detection). */
+	modelName?: string
 	/** How the navigator prompt was fitted to the model's context window. */
 	promptPlan?: {
 		contextTokens: number

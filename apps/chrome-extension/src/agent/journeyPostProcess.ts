@@ -32,7 +32,7 @@ const RECHECK_LOAD_TIMEOUT_MS = 20_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function waitForTabComplete(tabId: number, timeoutMs: number): Promise<void> {
+export function waitForTabComplete(tabId: number, timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       chrome.tabs.onUpdated.removeListener(listener);

@@ -18,8 +18,14 @@ Research basis: [`reports/Dark pattern detection research.md`](../reports/Dark%2
    **Stop** any time. Milestone captures appear as thumbnails in the timeline.
 4. When the agent stops, **Results** fills in: flow findings from the instruments, the
    price ledger, and (optional checkbox) vision-model detections on every captured page.
-5. **Export** saves the journey record (steps, actions, agent memory, evidence snapshots,
-   instrument readings, findings, base64 screenshots) as JSON.
+5. Every finished journey is **saved automatically**. **Saved journeys** at the bottom of the
+   panel lists them; from there you can reopen one, add it to Dataset Collection, download
+   its JSON or delete it. Tick *Add the captured pages to Dataset Collection when finished*
+   to send pages to the dataset as soon as the journey ends.
+6. **JSON** downloads the full record: steps, actions, agent memory, evidence snapshots,
+   instrument readings, findings and base64 screenshots.
+
+For many sites at once, use **Dataset Collection → Journey batch** (see below).
 
 ### Small local models (6K–8K context)
 
@@ -118,7 +124,8 @@ Content script: Live Guard highlighter + PageController (DOM index, actions, mas
 |---|---|
 | `packages/page-controller` | vendored DOM indexer / actions / mask + `evidence.ts` (elements with rects, form-control defaults, overlays, visible text) |
 | `packages/agent` | vendored agent loop (`core`) and LLM clients (`llms`) + `journey/` (scripts, policy, milestones, instructions, model mapping) |
-| `apps/chrome-extension/src/agent` | ported tab / remote-page controllers, `MultiPageAgent`, `JourneyRunner` |
+| `apps/chrome-extension/src/agent` | ported tab / remote-page controllers, `MultiPageAgent`, `JourneyRunner`, post-processing, journey store, dataset bridge |
+| `apps/chrome-extension/src/extension/journey` | Journey panel, record view, results, saved-journeys history |
 
 Upstream version and every local change: [`packages/agent/UPSTREAM.md`](../packages/agent/UPSTREAM.md).
 Licenses: [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
@@ -142,10 +149,50 @@ from and is marked **Proven** (the witness is the pattern) or **Likely** (strong
 Captured screenshots (up to 8 per journey) also go through the same vision detection as
 Live Guard's quick scan (`viewport` prompt, full taxonomy).
 
+## Saved journeys and the dataset (Phase 3)
+
+**Journey store** (`apps/chrome-extension/src/agent/journeyStore.ts`). The IndexedDB
+database `dph_journeys` has two stores:
+- `journey_index`: one small summary per journey (site, script, status, counts, categories,
+  linked dataset entries), so the history list loads without screenshots;
+- `journeys`: the full record.
+
+Past 60 journeys the oldest are pruned.
+
+**Journey → dataset** (`packages/agent/src/journey/dataset.ts`, unit-tested and checked
+against real IndexedDB in Chrome). Each captured page becomes one dataset entry in the
+existing format, so review, manual labelling and every exporter (training JSON, bundle,
+COCO, YOLO, UI-TARS) work unchanged.
+
+| Entry part | Content |
+|---|---|
+| `viewport_screenshots[i]` | one training image per capture; boxes in that screenshot's pixels |
+| `auto_labels` (`bboxSource: 'vlm'`) | vision detections on the capture (confidence ≥ 0.5) |
+| `auto_labels` (`bboxSource: 'dom'`) | flow findings whose witness is an element in the capture: a pre-ticked add-on / renewal / consent box (its form-control rect), a popup with no or tiny close (its overlay rect), a shaming decline button. Proven findings get confidence 0.95, likely ones 0.75 |
+| `journey` | journey id, script, step n of m, milestones, the agent's path to this page, the price-ledger row, and the multi-page findings concluded here (drip pricing, unexplained total, cart lines, forced sign-in, timer / stock resets, cancellation steps). These have no single box |
+| `metadata.researchContext` | site name (Pakistani shop list), model, `analysisVersion: journey-v1` |
+
+Adding the same journey again overwrites its entries, because entry ids come from the
+journey id. Dataset Collection shows journey entries with a journey tag, their milestones
+and their flow findings. The training-JSON export carries the `journey` field.
+
+**Journey batch** (`apps/chrome-extension/src/extension/dataset-collection/JourneyBatchCard.tsx`).
+Pick a script, paste URLs (or fill with the Pakistani shop list) and run. The batch:
+- opens one work tab, because the navigator drives the active tab of the window;
+- navigates it to each site in turn and runs the journey;
+- saves the journey and adds its pages to the dataset;
+- shows per-site status, steps, pages added and findings.
+
+**Stop batch** ends the current journey and skips the rest.
+
 ## Status
 
 - Phase 1: navigation, policy, milestone detection, clean captures, export.
-- Phase 2: model-error fixes (context budget with a compact mode for 6K–8K models, readable errors), instruments, flow analyzer,
-  timer re-check, vision detection on captures, results panel.
-- Next: IndexedDB storage of journeys and dataset export, Dataset-collection journey mode,
-  `journey` prompt variant that gives the vision model the ledger and flow context.
+- Phase 2: model-error fixes (context budget with a compact mode for 6K–8K models, readable
+  errors), instruments, flow analyzer, timer re-check, vision detection on captures, results
+  panel; reasoning kept on for small models (thinking budget, category batches).
+- Phase 3: journey store and history, journey → dataset entries (vision + DOM-grounded
+  boxes, multi-page findings), Dataset Collection journey batch.
+- Next (Phase 4): `journey` prompt variant (ledger and flow context for the vision model),
+  DOM-grounded boxes for vision detections, a proven vs. claimed check, the taxonomy
+  update (Preselection, Forced Action), and a separate navigator model setting.
