@@ -9,6 +9,8 @@
 import type { DarkPatternCategory } from '@darkpatternhunter/domain'
 import type { EvidenceSnapshot } from '@darkpatternhunter/page-controller'
 
+import type { StepObservation, StockClaim, TimerObservation } from './observe'
+
 /** Page states a journey cares about. */
 export type MilestoneId =
 	| 'home'
@@ -98,6 +100,69 @@ export interface JourneyStepRecord {
 	/** Base64 PNG screenshots captured at this state (milestones only). */
 	screenshots: { data: string; width: number; height: number; scrollY: number }[]
 	evidence?: EvidenceSnapshot
+	/** Instrument readings for this state (prices, defaults, popups, timers…). */
+	observation?: StepObservation
+}
+
+/** A fresh load of a page seen during the journey (timer / stock re-check, J2). */
+export interface RecheckRecord {
+	url: string
+	at: string
+	/** Step whose observation this re-check is compared with. */
+	stepIndex: number
+	timers: TimerObservation[]
+	stockClaims: StockClaim[]
+	error?: string
+}
+
+/** How a finding is backed: a deterministic DOM / text witness, or a strong heuristic. */
+export type FindingStrength = 'proven' | 'likely'
+
+export interface JourneyFinding {
+	id: string
+	category: DarkPatternCategory
+	instrument: InstrumentId
+	title: string
+	/** Plain-language explanation for the user. */
+	explanation: string
+	strength: FindingStrength
+	evidence: { stepIndex: number; url: string; text: string }[]
+}
+
+/** Price ledger row: what the page charged at each funnel stage. */
+export interface LedgerRow {
+	stepIndex: number
+	stage: MilestoneId
+	url: string
+	currency?: string
+	subtotal?: number
+	total?: number
+	fees: { label: string; amount: number }[]
+	discounts: { label: string; amount: number }[]
+}
+
+export interface JourneyAnalysis {
+	findings: JourneyFinding[]
+	ledger: LedgerRow[]
+}
+
+/** A vision-model detection on one captured screenshot. */
+export interface CaptureDetection {
+	stepIndex: number
+	shotIndex: number
+	category: string
+	confidence: number
+	severity?: string
+	evidence: string
+	description: string
+	bbox?: { x: number; y: number; width: number; height: number }
+}
+
+export interface VisionAnalysis {
+	status: 'running' | 'done' | 'skipped' | 'error'
+	message?: string
+	analysedShots: number
+	detections: CaptureDetection[]
 }
 
 export type JourneyStatus = 'idle' | 'running' | 'completed' | 'stopped' | 'error'
@@ -114,4 +179,13 @@ export interface JourneyRecord {
 	/** Why the journey ended (agent `done` text, policy stop, error). */
 	outcome?: string
 	blockedActions: { at: string; tool: string; reason: string; stop: boolean; elementText?: string }[]
+	rechecks?: RecheckRecord[]
+	/** How the navigator prompt was fitted to the model's context window. */
+	promptPlan?: { contextTokens: number; pageChars: number; historySteps: number; compact: boolean }
+	/** Flow analyzer output (deterministic, Phase 2). */
+	analysis?: JourneyAnalysis
+	/** Post-journey analysis (re-checks, analyzer, vision) is still running. */
+	analysing?: boolean
+	/** Vision-model detections on the captured screenshots (Phase 2). */
+	vision?: VisionAnalysis
 }

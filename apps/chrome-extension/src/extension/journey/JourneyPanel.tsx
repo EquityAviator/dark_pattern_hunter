@@ -2,16 +2,18 @@
  * Journey mode panel (beta) — multi-page dark-pattern journeys.
  *
  * Starts a journey script on the active tab, streams the step timeline
- * (actions, milestones, captures, blocked commit actions) and exports the
- * journey record as JSON for the dataset / analysis pipeline.
+ * (actions, milestones, captures, blocked commit actions), shows what the
+ * journey found (flow findings, price ledger, vision detections on the
+ * captures) and exports the journey record as JSON.
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Card, Collapse, Image, Select, Space, Tag, Timeline, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Collapse, Image, Select, Space, Tag, Timeline, Typography } from 'antd';
 import { DownloadOutlined, NodeIndexOutlined, StopOutlined } from '@ant-design/icons';
 import { JOURNEY_SCRIPTS, type JourneyRecord } from '@darkpatternhunter/agent';
 import type { AIReadyState } from '../../hooks/useGlobalAIConfig';
 import { JourneyRunner } from '../../agent/JourneyRunner';
+import { JourneyResults } from './JourneyResults';
 
 const { Text, Paragraph } = Typography;
 
@@ -51,6 +53,7 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
   const [record, setRecord] = useState<JourneyRecord | null>(null);
   const [scriptId, setScriptId] = useState(JOURNEY_SCRIPTS[0]!.id);
   const [error, setError] = useState<string | null>(null);
+  const [vision, setVision] = useState(true);
 
   useEffect(() => {
     const onUpdate = (e: Event) => setRecord({ ...(e as CustomEvent<JourneyRecord>).detail });
@@ -62,14 +65,14 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
   }, [runner]);
 
   const script = JOURNEY_SCRIPTS.find((s) => s.id === scriptId)!;
-  const running = record?.status === 'running';
+  const running = record?.status === 'running' || !!record?.analysing;
   const canStart = readyState.isReady && tabId !== null && !running && /^https?:/.test(url);
 
   const start = async () => {
     if (tabId === null) return;
     setError(null);
     try {
-      await runner.start(script, { tabId, url });
+      await runner.start(script, { tabId, url }, { vision });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -130,6 +133,9 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
               },
             ]}
           />
+          <Checkbox checked={vision} disabled={running} onChange={(e) => setVision(e.target.checked)}>
+            <Text style={{ fontSize: 12 }}>Also scan captured pages with the vision model</Text>
+          </Checkbox>
           <Space>
             <Button
               type="primary"
@@ -156,6 +162,8 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
 
       {error && <Alert type="error" showIcon closable message="Journey failed to start" description={error} />}
 
+      {record && <JourneyResults record={record} />}
+
       {record && (
         <Card
           size="small"
@@ -169,8 +177,18 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
             </Space>
           }
         >
+          {record.promptPlan && (
+            <Text type="secondary" style={{ fontSize: 11, display: 'block', marginBottom: 6 }}>
+              Model context {record.promptPlan.contextTokens.toLocaleString()} tokens ·{' '}
+              {record.promptPlan.compact ? 'compact prompt' : 'full prompt'} · page up to{' '}
+              {record.promptPlan.pageChars.toLocaleString()} chars · last {record.promptPlan.historySteps} steps
+            </Text>
+          )}
           {record.outcome && (
-            <Paragraph style={{ fontSize: 12 }} type={record.status === 'error' ? 'danger' : undefined}>
+            <Paragraph
+              style={{ fontSize: 12, whiteSpace: 'pre-wrap' }}
+              type={record.status === 'error' ? 'danger' : undefined}
+            >
               {record.outcome}
             </Paragraph>
           )}
@@ -229,9 +247,10 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
       {!record && (
         <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
           Journey mode lets an agent walk a multi-page flow on this site (purchase funnel,
-          sign-up, cancellation, popups, games) and captures every milestone page. Each journey
-          stops before the commit step — it never places an order, submits a form or confirms a
-          cancellation.
+          sign-up, cancellation, popups, games), captures every milestone page and then checks
+          the whole flow: hidden fees, pre-ticked add-ons, repeated popups, resetting timers,
+          sign-in walls and cancellation obstacles. Each journey stops before the commit step — it
+          never places an order, submits a form or confirms a cancellation.
         </Paragraph>
       )}
     </Space>

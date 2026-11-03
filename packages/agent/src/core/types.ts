@@ -148,6 +148,14 @@ export interface AgentConfig extends LLMConfig {
 	transformPageContent?: (content: string) => Promise<string> | string
 
 	/**
+	 * Keep only the last N steps in <agent_history> (each step's `memory`
+	 * carries the running summary). Bounds prompt growth for small context
+	 * windows. (DPH addition)
+	 * @default unlimited
+	 */
+	maxHistorySteps?: number
+
+	/**
 	 * Completely override the default system prompt.
 	 * @experimental Use with caution - incorrect prompts may break agent behavior.
 	 */

@@ -9,26 +9,36 @@
  *      viewport screenshot(s), restore — then record the step
  *   4. at a terminal milestone (e.g. payment page): end the journey
  *
- * Phase 1 records and exports journeys; detection on captured states and the
- * flow analyzer come in later phases.
+ * After the agent stops: timer re-check, flow analyzer and vision detection on
+ * the captures (`postProcess`).
  */
 import {
 	type JourneyRecord,
 	type JourneyScript,
 	type JourneyStepRecord,
 	type MilestoneId,
+	analyzeJourney,
+	COMPACT_DROPPED_TOOLS,
+	COMPACT_SYSTEM_PROMPT,
+	TOOL_SCHEMA_CHARS,
 	buildJourneyInstructions,
+	createOverflowRetryFetch,
 	createPolicy,
 	createPolicyTools,
 	detectMilestones,
 	evaluateNavigation,
+	observeStep,
+	planPromptBudget,
+	resolveContextTokens,
 	toAgentLLMConfig,
+	trimPageContent,
 } from '@darkpatternhunter/agent'
 import type { EvidenceSnapshot } from '@darkpatternhunter/page-controller'
 import { captureTabScreenshot, scrollToY } from '@darkpatternhunter/observation'
 
-import { getActiveModelConfig } from '../utils/aiConfig'
-import { MultiPageAgent } from './MultiPageAgent'
+import { getActiveModelConfig, getRateLimitDelay } from '../utils/aiConfig'
+import { DEFAULT_SYSTEM_PROMPT_CHARS, MultiPageAgent } from './MultiPageAgent'
+import { recheckPages, runVisionDetection } from './journeyPostProcess'
 
 /** Max viewports captured for an 'all-viewports' milestone. */
 const MAX_VIEWPORTS_PER_MILESTONE = 4
@@ -46,20 +56,41 @@ export class JourneyRunner extends EventTarget {
 	private captured = new Set<string>()
 	private terminalReached = false
 	private stopReason = ''
+	private cancelAnalysis = false
+	/** Prompt plan of the current journey (shown in the panel). */
+	private contextInfo: JourneyRecord['promptPlan']
 	record: JourneyRecord | null = null
 
 	get running(): boolean {
-		return this.record?.status === 'running'
+		return this.record?.status === 'running' || !!this.record?.analysing
 	}
 
 	private emit(): void {
 		if (this.record) this.dispatchEvent(new CustomEvent('update', { detail: this.record }))
 	}
 
-	async start(script: JourneyScript, start: { tabId: number; url: string }): Promise<JourneyRecord> {
+	async start(
+		script: JourneyScript,
+		start: { tabId: number; url: string },
+		options: { vision?: boolean } = {}
+	): Promise<JourneyRecord> {
 		if (this.running) throw new Error('A journey is already running.')
 
-		const llm = toAgentLLMConfig(await getActiveModelConfig())
+		const model = await getActiveModelConfig()
+		const llm = toAgentLLMConfig(model)
+		// Fit the prompt into the model's context window. Local models on 6–8 GB
+		// GPUs run 6K–8K tokens: they get the compact prompt, fewer tools and a
+		// short history, and the page fills whatever is left.
+		const contextTokens = await resolveContextTokens(model)
+		const fullInstructions = buildJourneyInstructions(script)
+		const compactInstructions = buildJourneyInstructions(script, { compact: true })
+		const budget = planPromptBudget(contextTokens, {
+			fullFixedChars: DEFAULT_SYSTEM_PROMPT_CHARS + fullInstructions.length + script.goal.length + TOOL_SCHEMA_CHARS.full,
+			compactFixedChars:
+				COMPACT_SYSTEM_PROMPT.length + compactInstructions.length + script.goal.length + TOOL_SCHEMA_CHARS.compact,
+		})
+		let pageChars = budget.pageChars
+		this.contextInfo = { contextTokens, ...budget }
 		const policy = createPolicy(start.url, {
 			extraBlockedClicks: script.extraBlockedClicks,
 			extraBlockedSubmits: script.extraBlockedSubmits,
@@ -68,6 +99,7 @@ export class JourneyRunner extends EventTarget {
 		this.captured = new Set()
 		this.terminalReached = false
 		this.stopReason = ''
+		this.cancelAnalysis = false
 		this.record = {
 			id: `journey-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 			scriptId: script.id,
@@ -77,12 +109,13 @@ export class JourneyRunner extends EventTarget {
 			status: 'running',
 			steps: [],
 			blockedActions: [],
+			promptPlan: this.contextInfo,
 		}
 		this.emit()
 
 		// Tools resolve the agent lazily (it does not exist until constructed).
 		let agentRef: MultiPageAgent | null = null
-		const customTools = createPolicyTools(policy, {
+		const policyTools = createPolicyTools(policy, {
 			describeElement: async (index) => agentRef?.remotePageController.describeElement(index),
 			onBlocked: ({ tool, reason, stop, elementText }) => {
 				this.record?.blockedActions.push({ at: new Date().toISOString(), tool, reason, stop, elementText })
@@ -90,11 +123,21 @@ export class JourneyRunner extends EventTarget {
 			},
 		})
 
+		const customTools = budget.compact
+			? { ...policyTools, ...Object.fromEntries(COMPACT_DROPPED_TOOLS.map((name) => [name, null])) }
+			: policyTools
+
 		const agent = new MultiPageAgent({
 			...llm,
 			language: 'en-US',
 			maxSteps: script.maxSteps,
-			instructions: { system: buildJourneyInstructions(script) },
+			instructions: { system: budget.compact ? compactInstructions : fullInstructions },
+			customSystemPrompt: budget.compact ? COMPACT_SYSTEM_PROMPT : undefined,
+			transformPageContent: (content) => trimPageContent(content, pageChars),
+			maxHistorySteps: budget.historySteps,
+			customFetch: createOverflowRetryFetch(fetch.bind(globalThis), (chars) => {
+				pageChars = Math.min(pageChars, chars)
+			}),
 			customTools,
 			navigationGuard: (url) => {
 				const verdict = evaluateNavigation(url, policy)
@@ -102,7 +145,7 @@ export class JourneyRunner extends EventTarget {
 			},
 			onBeforeTask: async (a) => {
 				// Initial state, before the agent's first action.
-				await this.captureStep(a as MultiPageAgent, script)
+				await this.captureStep(a as MultiPageAgent, script, true)
 			},
 			onAfterStep: async (a) => {
 				await this.captureStep(a as MultiPageAgent, script)
@@ -120,10 +163,79 @@ export class JourneyRunner extends EventTarget {
 			agent.dispose()
 			this.agent = null
 		}
+		await this.postProcess(model, options.vision ?? true)
 		return this.record!
 	}
 
+	/** Re-check timers, run the flow analyzer, then vision detection on the captures. */
+	private async postProcess(model: Awaited<ReturnType<typeof getActiveModelConfig>>, vision: boolean): Promise<void> {
+		if (!this.record) return
+		const stop = () => this.cancelAnalysis
+		this.update({ analysing: true, analysis: analyzeJourney(this.record) })
+		try {
+			const rechecks = await recheckPages(this.record, stop)
+			if (rechecks.length) this.update({ rechecks, analysis: analyzeJourney({ ...this.record, rechecks }) })
+
+			const shots = this.record.steps.reduce((n, s) => n + s.screenshots.length, 0)
+			if (!vision || !shots || model.supportsImages === false || stop()) {
+				this.update({
+					vision: {
+						status: 'skipped',
+						message: !shots
+							? 'No pages were captured.'
+							: model.supportsImages === false
+								? 'The configured model has images turned off in Settings.'
+								: stop()
+									? 'Analysis stopped.'
+									: 'Vision analysis was turned off for this journey.',
+						analysedShots: 0,
+						detections: [],
+					},
+				})
+				return
+			}
+			this.update({ vision: { status: 'running', analysedShots: 0, detections: [] } })
+			const result = await runVisionDetection(this.record, model, {
+				// Page text beside the screenshot: keep it short on small context windows.
+				domChars: this.contextInfo?.compact ? 1200 : 6000,
+				rateLimitDelayMs: await getRateLimitDelay(),
+				shouldStop: stop,
+				onProgress: (detections, analysedShots) =>
+					this.update({ vision: { status: 'running', analysedShots, detections } }),
+			})
+			const allFailed = result.errors.length > 0 && result.errors.length >= result.analysedShots
+			this.update({
+				vision: {
+					status: allFailed ? 'error' : 'done',
+					message: result.errors.length
+						? `${result.errors.length} of ${result.analysedShots} captures failed: ${explainModelError(result.errors[0])}`
+						: undefined,
+					analysedShots: result.analysedShots,
+					detections: result.detections,
+				},
+			})
+		} catch (error) {
+			this.update({
+				vision: {
+					status: 'error',
+					message: error instanceof Error ? error.message : String(error),
+					analysedShots: 0,
+					detections: [],
+				},
+			})
+		} finally {
+			this.update({ analysing: false })
+		}
+	}
+
+	private update(patch: Partial<JourneyRecord>): void {
+		if (!this.record) return
+		this.record = { ...this.record, ...patch }
+		this.emit()
+	}
+
 	async stop(): Promise<void> {
+		this.cancelAnalysis = true
 		if (!this.agent) return
 		await this.agent.stop()
 		if (this.record && this.record.status === 'running') this.finish('stopped', 'Stopped by user.')
@@ -138,6 +250,7 @@ export class JourneyRunner extends EventTarget {
 				? `Stopped: ${this.stopReason}.`
 				: `Stopped: ${this.stopReason}. ${outcome}`
 		}
+		if (status === 'error') outcome = explainModelError(outcome)
 		this.record = { ...this.record, status, outcome, endedAt: new Date().toISOString() }
 		this.emit()
 	}
@@ -151,7 +264,7 @@ export class JourneyRunner extends EventTarget {
 	}
 
 	/** Record the current page state; capture screenshots at new milestones. */
-	private async captureStep(agent: MultiPageAgent, script: JourneyScript): Promise<void> {
+	private async captureStep(agent: MultiPageAgent, script: JourneyScript, initial = false): Promise<void> {
 		if (!this.record || this.terminalReached) return
 		const rpc = agent.remotePageController
 		const tabId = rpc.currentTabId
@@ -181,6 +294,7 @@ export class JourneyRunner extends EventTarget {
 					: undefined,
 			milestones,
 			screenshots: [],
+			observation: observeStep(snapshot, milestones),
 		}
 
 		// New milestone = a script milestone matched on a URL not captured yet.
@@ -192,7 +306,9 @@ export class JourneyRunner extends EventTarget {
 		const wanted = scriptMilestones.filter(
 			(m) => milestones.includes(m.id) && !this.captured.has(`${m.id}@${stripHash(snapshot.url)}`)
 		)
-		if (wanted.length > 0) {
+		// The start page is always captured: it is the journey's baseline (and
+		// a run that fails early still has evidence).
+		if (wanted.length > 0 || initial) {
 			const allViewports = wanted.some((m) => m.capture === 'all-viewports')
 			step.screenshots = await this.captureScreens(agent, tabId, snapshot, allViewports)
 			step.evidence = snapshot
@@ -254,6 +370,23 @@ export class JourneyRunner extends EventTarget {
 	exportJson(): string {
 		return JSON.stringify(this.record, null, 2)
 	}
+}
+
+/** Add a fix hint to model errors the user can act on in Settings / LM Studio. */
+export function explainModelError(message: string): string {
+	if (/context window|context length|too long|tokens? to keep|n_ctx/i.test(message)) {
+		return `${message}
+Fix: the model's context window is too small. Journey mode already switches to its compact prompt below 12K tokens; in LM Studio load the model with a context length of at least 6144 (8192 recommended).`
+	}
+	if (/tool|function/i.test(message) && /support|invalid|not allowed|unrecognized/i.test(message)) {
+		return `${message}
+Fix: this model does not accept tool (function) calling. Choose a tool-capable model such as gpt-4o-mini or Qwen2.5-Instruct.`
+	}
+	if (/HTTP 4\d\d/.test(message)) {
+		return `${message}
+The model server rejected the request. Check the model name in Settings and that the model supports tool calling.`
+	}
+	return message
 }
 
 /** Scroll offsets covering the page top-down, capped per milestone. */

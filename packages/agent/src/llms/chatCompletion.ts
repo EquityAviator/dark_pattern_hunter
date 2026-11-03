@@ -20,14 +20,23 @@ import type { InvokeOptions, InvokeResult, Tool } from './types'
 export async function assertResponseOk(response: Response): Promise<void> {
 	if (response.ok) return
 
-	let errorData: any
+	let bodyText = ''
 	try {
-		errorData = await response.json()
+		bodyText = await response.text()
 	} catch (error) {
 		if ((error as any)?.name === 'AbortError') throw error
 	}
-
-	const errorMessage = errorData?.error?.message || response.statusText
+	let errorData: any
+	let errorMessage = ''
+	try {
+		errorData = bodyText ? JSON.parse(bodyText) : undefined
+		errorMessage = extractErrorMessage(errorData)
+	} catch {
+		// Non-JSON body (proxy pages, some local servers): status text first, short plain text otherwise.
+		errorData = bodyText
+		if (!response.statusText && !/^\s*</.test(bodyText)) errorMessage = extractErrorMessage(bodyText)
+	}
+	errorMessage ||= response.statusText || 'request failed'
 
 	if (response.status === 401 || response.status === 403) {
 		throw new InvokeError(
@@ -50,11 +59,50 @@ export async function assertResponseOk(response: Response): Promise<void> {
 			errorData
 		)
 	}
+	if (isContextOverflow(errorMessage)) {
+		throw new InvokeError(
+			InvokeErrorTypes.CONTEXT_LENGTH,
+			`Prompt too long for the model's context window: ${errorMessage}`,
+			errorData
+		)
+	}
+	// Other 4xx: the same request will fail again, so it is not retried.
 	throw new InvokeError(
-		InvokeErrorTypes.UNKNOWN,
+		response.status >= 400 && response.status < 500 ? InvokeErrorTypes.BAD_REQUEST : InvokeErrorTypes.UNKNOWN,
 		`HTTP ${response.status}: ${errorMessage}`,
 		errorData
 	)
+}
+
+/**
+ * Error text from the shapes providers use: OpenAI / OpenRouter
+ * `{error:{message}}` (OpenRouter adds `metadata.raw`), LM Studio / llama.cpp
+ * `{error:"..."}`, FastAPI-style `{detail}`, Gemini `[{error:{message}}]`, or plain text.
+ */
+export function extractErrorMessage(data: unknown): string {
+	if (data == null) return ''
+	if (typeof data === 'string') return data.trim().slice(0, 500)
+	if (Array.isArray(data)) return extractErrorMessage(data[0])
+	if (typeof data !== 'object') return String(data)
+	const d = data as Record<string, any>
+	const err = d.error
+	if (typeof err === 'string') return err
+	if (err && typeof err === 'object') {
+		const raw = err.metadata?.raw
+		const base = typeof err.message === 'string' ? err.message : ''
+		const rawText = typeof raw === 'string' ? raw : raw ? JSON.stringify(raw) : ''
+		if (base || rawText) return rawText && rawText !== base ? `${base} (${rawText.slice(0, 300)})` : base
+	}
+	if (typeof d.message === 'string') return d.message
+	if (typeof d.detail === 'string') return d.detail
+	return ''
+}
+
+const CONTEXT_OVERFLOW =
+	/context(\s|_)?(length|window|size|overflow)|maximum context|too many tokens|prompt is too long|tokens? to keep|exceeds? the (model'?s? )?(context|maximum)|n_ctx|reduce the length/i
+
+export function isContextOverflow(message: string): boolean {
+	return CONTEXT_OVERFLOW.test(message)
 }
 
 /**

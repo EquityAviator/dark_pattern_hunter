@@ -235,7 +235,7 @@ describe('AnthropicClient.invoke — HTTP errors', () => {
 		[403, InvokeErrorTypes.AUTH_ERROR],
 		[429, InvokeErrorTypes.RATE_LIMIT],
 		[500, InvokeErrorTypes.SERVER_ERROR],
-		[418, InvokeErrorTypes.UNKNOWN],
+		[418, InvokeErrorTypes.BAD_REQUEST], // DPH: 4xx are not retried
 	])('maps status %i to %s', async (status, type) => {
 		const { client, fetchMock } = makeClient()
 		fetchMock.mockResolvedValue(jsonResponse({ error: { message: 'nope' } }, status))

@@ -11,7 +11,7 @@ import type {
 	ResolvedLLMConfig,
 	Tool,
 } from './types'
-import { modelPatch, zodToOpenAITool } from './utils'
+import { modelPatch, toRequestJson, zodToOpenAITool } from './utils'
 
 /**
  * Client for OpenAI compatible APIs
@@ -70,7 +70,7 @@ export class OpenAIClient implements LLMClient {
 					'Content-Type': 'application/json',
 					...(this.config.apiKey && { Authorization: `Bearer ${this.config.apiKey}` }),
 				},
-				body: JSON.stringify(finalRequestBody),
+				body: toRequestJson(finalRequestBody),
 				signal: abortSignal,
 			})
 		} catch (error: unknown) {

@@ -267,3 +267,16 @@ export function getProvider(baseURL?: string): 'openrouter' | undefined {
 		return undefined
 	}
 }
+
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g
+
+/**
+ * JSON request body with lone UTF-16 surrogates replaced by U+FFFD.
+ * Page text cut mid-emoji yields `\udXXX` escapes that strict servers
+ * (llama.cpp / LM Studio) reject with a bare 400.
+ */
+export function toRequestJson(body: unknown): string {
+	return JSON.stringify(body, (_key, value) =>
+		typeof value === 'string' ? value.replace(LONE_SURROGATE, '\ufffd') : value
+	)
+}

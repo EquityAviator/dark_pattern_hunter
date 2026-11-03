@@ -17,6 +17,7 @@ export const InvokeErrorTypes = {
 
 	// Non-retryable
 	CONFIG_ERROR: 'config_error', // Invalid local configuration or hook
+	BAD_REQUEST: 'bad_request', // Other 4xx: the request itself is rejected
 	AUTH_ERROR: 'auth_error', // Authentication failed
 	CONTEXT_LENGTH: 'context_length', // Prompt too long
 	CONTENT_FILTER: 'content_filter', // Content filtered

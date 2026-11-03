@@ -28,6 +28,9 @@ export interface MultiPageAgentConfig extends AgentConfig {
  * caller `onBeforeStep` / `onBeforeTask` / `onDispose` hooks are chained, and
  * the tab / page controllers are exposed for the journey runner's captures.
  */
+/** Size of the default tab-aware system prompt (for prompt budgeting). */
+export const DEFAULT_SYSTEM_PROMPT_CHARS = SYSTEM_PROMPT.length
+
 export class MultiPageAgent extends PageAgentCore {
 	readonly tabsController: TabsController
 	readonly remotePageController: RemotePageController
@@ -70,7 +73,8 @@ export class MultiPageAgent extends PageAgentCore {
 			experimentalScriptExecutionTool: false,
 			pageController: pageController as any,
 			customTools: customTools,
-			customSystemPrompt: systemPrompt,
+			// Callers may swap in a smaller prompt (journeys on small local models).
+			customSystemPrompt: config.customSystemPrompt ?? systemPrompt,
 
 			onBeforeTask: async (agent) => {
 				await tabsController.init(agent.task, { includeInitialTab, experimentalIncludeAllTabs })

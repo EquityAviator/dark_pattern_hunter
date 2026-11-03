@@ -26,7 +26,7 @@ import type {
 	ResolvedLLMConfig,
 	Tool,
 } from './types'
-import { zodToAnthropicTool } from './utils'
+import { toRequestJson, zodToAnthropicTool } from './utils'
 
 const ANTHROPIC_VERSION = '2023-06-01'
 
@@ -103,7 +103,7 @@ export class AnthropicClient implements LLMClient {
 					// cross-origin request.
 					'anthropic-dangerous-direct-browser-access': 'true',
 				},
-				body: JSON.stringify(finalRequestBody),
+				body: toRequestJson(finalRequestBody),
 				signal: abortSignal,
 			})
 		} catch (error: unknown) {

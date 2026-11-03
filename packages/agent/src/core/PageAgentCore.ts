@@ -609,9 +609,14 @@ export class PageAgentCore extends EventTarget {
 		prompt += '<agent_history>\n'
 
 		let stepIndex = 0
+		const totalSteps = this.history.filter((e) => e.type === 'step').length
+		const firstShown = Math.max(0, totalSteps - (this.config.maxHistorySteps ?? Infinity))
+		if (firstShown > 0) prompt += `<sys>${firstShown} earlier steps omitted; see Memory below.</sys>
+`
 		for (const event of this.history) {
 			if (event.type === 'step') {
 				stepIndex++
+				if (stepIndex <= firstShown) continue
 				prompt += `<step_${stepIndex}>\n`
 				prompt += `Evaluation of Previous Step: ${event.reflection.evaluation_previous_goal}\n`
 				prompt += `Memory: ${event.reflection.memory}\n`
