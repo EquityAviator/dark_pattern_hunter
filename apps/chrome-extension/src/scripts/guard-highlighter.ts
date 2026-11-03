@@ -12,8 +12,13 @@
 /// <reference types="chrome" />
 import { Highlighter } from '@darkpatternhunter/browser';
 import type { DarkPatternDetection } from '@darkpatternhunter/domain';
+import { initPageController } from '../agent/RemotePageController.content';
 
 const highlighter = new Highlighter();
+
+// Journey agent's page side (DOM indexing, actions, mask, capture handshake).
+// Its PAGE_CONTROL listener ignores Live Guard messages and vice versa.
+initPageController();
 
 chrome.runtime.onMessage.addListener(
   (

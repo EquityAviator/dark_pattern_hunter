@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^5.3.1",
+    "@darkpatternhunter/agent": "workspace:*",
     "@darkpatternhunter/browser": "workspace:*",
     "@darkpatternhunter/configuration": "workspace:*",
     "@darkpatternhunter/dataset": "workspace:*",
@@ -18,13 +19,15 @@
     "@darkpatternhunter/domain": "workspace:*",
     "@darkpatternhunter/inference": "workspace:*",
     "@darkpatternhunter/observation": "workspace:*",
+    "@darkpatternhunter/page-controller": "workspace:*",
     "@darkpatternhunter/persistence": "workspace:*",
     "@supabase/supabase-js": "^2.102.0",
     "antd": "^5.21.6",
     "dayjs": "^1.11.11",
     "jszip": "3.10.1",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "zod": "^4.5.1"
   },
   "devDependencies": {
     "@rsbuild/core": "^1.3.22",

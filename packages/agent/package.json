@@ -1,0 +1,28 @@
+{
+  "name": "@darkpatternhunter/agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Journey agent: page-agent ReAct loop + LLM clients (vendored from Alibaba page-agent v1.12.4, MIT) and Dark Pattern Hunter journey layer",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest --run"
+  },
+  "dependencies": {
+    "@darkpatternhunter/configuration": "workspace:*",
+    "@darkpatternhunter/domain": "workspace:*",
+    "@darkpatternhunter/page-controller": "workspace:*",
+    "chalk": "6.0.0",
+    "zod": "^4.5.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "vitest": "3.0.5"
+  },
+  "license": "MIT"
+}

@@ -41,6 +41,12 @@ export default defineConfig({
       watchOptions: {
         ignored: /\.git/,
       },
+      module: {
+        rules: [
+          // `import prompt from './x.md?raw'` (journey agent system prompts).
+          { resourceQuery: /raw/, test: /\.md$/, type: 'asset/source' },
+        ],
+      },
       plugins: [
         new (require('@rspack/core').ProvidePlugin)({
           React: ['react'],

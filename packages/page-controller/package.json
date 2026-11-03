@@ -1,0 +1,25 @@
+{
+  "name": "@darkpatternhunter/page-controller",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DOM indexing and element actions for the Journey agent (vendored from Alibaba page-agent v1.12.4, MIT, with Dark Pattern Hunter additions)",
+  "main": "./src/PageController.ts",
+  "types": "./src/PageController.ts",
+  "exports": {
+    ".": "./src/PageController.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest --run"
+  },
+  "dependencies": {
+    "ai-motion": "0.4.8"
+  },
+  "devDependencies": {
+    "happy-dom": "^20.13.2",
+    "typescript": "^5.8.3",
+    "vitest": "3.0.5"
+  },
+  "license": "MIT"
+}

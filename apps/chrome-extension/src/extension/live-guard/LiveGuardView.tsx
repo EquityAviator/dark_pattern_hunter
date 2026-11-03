@@ -7,7 +7,7 @@
  * `LiveGuardController`; all state in `useLiveGuard`.
  */
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alert,
   Badge,
@@ -22,6 +22,7 @@ import { SafetyCertificateOutlined, ScanOutlined } from '@ant-design/icons';
 import type { AIReadyState } from '../../hooks/useGlobalAIConfig';
 import type { LiveGuardController } from './LiveGuardController';
 import { useLiveGuard } from './useLiveGuard';
+import { JourneyPanel } from '../journey/JourneyPanel';
 
 const { Text, Title, Paragraph } = Typography;
 
@@ -47,6 +48,39 @@ function severityColor(severity: string): string {
   }
 }
 
+function LiveGuardHeader({
+  readyState,
+  mode,
+  onModeChange,
+}: {
+  readonly readyState: AIReadyState;
+  readonly mode: 'quick' | 'journey';
+  readonly onModeChange: (mode: 'quick' | 'journey') => void;
+}) {
+  return (
+    <Space direction="vertical" size={8} style={{ width: '100%' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <Title level={4} style={{ margin: 0 }}>
+          <SafetyCertificateOutlined /> Live Guard
+        </Title>
+        <Badge
+          status={readyState.isReady ? 'success' : 'error'}
+          text={readyState.isReady ? 'AI ready' : 'AI not configured'}
+        />
+      </div>
+      <Segmented
+        block
+        value={mode}
+        onChange={(v) => onModeChange(v as 'quick' | 'journey')}
+        options={[
+          { label: 'Quick scan', value: 'quick' },
+          { label: 'Journey (beta)', value: 'journey' },
+        ]}
+      />
+    </Space>
+  );
+}
+
 export function LiveGuardView({ controller, tabId, url, readyState }: LiveGuardViewProps) {
   const { isScanning, progressLog, detections, error, scan, clear, focusPattern } =
     useLiveGuard(controller);
@@ -59,19 +93,23 @@ export function LiveGuardView({ controller, tabId, url, readyState }: LiveGuardV
   }, [controller, tabId]);
 
   const canScan = readyState.isReady && tabId !== null && !isScanning;
+  const [mode, setMode] = useState<'quick' | 'journey'>('quick');
+
+  if (mode === 'journey') {
+    return (
+      <div style={{ padding: 12 }}>
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <LiveGuardHeader readyState={readyState} mode={mode} onModeChange={setMode} />
+          <JourneyPanel tabId={tabId} url={url} readyState={readyState} />
+        </Space>
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: 12 }}>
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Title level={4} style={{ margin: 0 }}>
-            <SafetyCertificateOutlined /> Live Guard
-          </Title>
-          <Badge
-            status={readyState.isReady ? 'success' : 'error'}
-            text={readyState.isReady ? 'AI ready' : 'AI not configured'}
-          />
-        </div>
+        <LiveGuardHeader readyState={readyState} mode={mode} onModeChange={setMode} />
 
         {!readyState.isReady && (
           <Alert

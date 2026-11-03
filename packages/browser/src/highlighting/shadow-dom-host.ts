@@ -28,6 +28,9 @@ export function ensureShadowDOM(): ShadowDOMHost {
 
   const element = document.createElement('div');
   element.id = SHADOW_HOST_ID;
+  // Keep the journey agent's DOM indexer (browser-use tree) out of our overlays.
+  element.dataset.pageAgentIgnore = 'true';
+  element.dataset.browserUseIgnore = 'true';
   element.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;z-index:999999;pointer-events:none;';
   document.documentElement.appendChild(element);
 

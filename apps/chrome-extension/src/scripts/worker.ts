@@ -20,6 +20,8 @@ import {
   performGoogleIdentitySignIn,
 } from '../lib/googleIdentityOAuth';
 import { captureTabScreenshot } from '../utils/screenshotCapture';
+import { handlePageControlMessage } from '../agent/RemotePageController.background';
+import { handleTabControlMessage } from '../agent/TabsController.background';
 
 // console-browserify won't work in worker, so we need to use globalThis.console
 const console = globalThis.console;
@@ -97,6 +99,15 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  // Journey agent (vendored page-agent): tab operations + page-control proxy
+  // between the side-panel agent and the content-script PageController.
+  if (request?.type === 'TAB_CONTROL') {
+    return handleTabControlMessage(request, sender, sendResponse);
+  }
+  if (request?.type === 'PAGE_CONTROL') {
+    return handlePageControlMessage(request, sender, sendResponse);
+  }
+
   // Google OAuth: must run in service worker so launchWebAuthFlow survives popup close.
   if (request?.type === AUTH_RUNTIME_MESSAGE.GOOGLE_SIGN_IN) {
     void (async () => {
