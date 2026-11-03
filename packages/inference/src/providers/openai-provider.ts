@@ -19,6 +19,7 @@
  */
 
 import type { DPHModelConfig, VLMode } from '@darkpatternhunter/configuration';
+import { ThinkingTruncatedError } from '../parsing/response-parser.js';
 import OpenAI, { type ClientOptions } from 'openai';
 import type {
   InferenceProvider,
@@ -151,7 +152,7 @@ export function createOpenAIProvider(modelConfig: DPHModelConfig): InferenceProv
     name: modelConfig.provider,
     async chat(request: ProviderChatRequest): Promise<ProviderChatResponse> {
       const cfg = request.modelConfig;
-      const messages = toOpenAIMessages(request.messages);
+      const messages = toOpenAIMessages(request.noThink ? applyNoThink(request.messages) : request.messages);
       const responseFormat = getOpenAIResponseFormat(cfg.modelName, cfg.vlMode);
 
       // Qwen-VL specific config (legacy behavior).
@@ -171,6 +172,9 @@ export function createOpenAIProvider(modelConfig: DPHModelConfig): InferenceProv
         temperature,
         max_tokens: maxTokens,
         ...qwenExtra,
+        // Thinking switches understood by llama.cpp / LM Studio / vLLM chat templates;
+        // servers that do not know them ignore them.
+        ...(request.noThink ? { enable_thinking: false, chat_template_kwargs: { enable_thinking: false } } : {}),
       } as OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming);
 
       const latencyMs = Date.now() - start;
@@ -194,7 +198,9 @@ export function createOpenAIProvider(modelConfig: DPHModelConfig): InferenceProv
         if (reasoning.includes('{') && reasoning.includes('}')) {
           content = reasoning;
         } else if (reasoning) {
-          throw new Error(
+          // Typed so the inference service can retry (smaller batches, then
+          // thinking off) instead of failing the capture.
+          throw new ThinkingTruncatedError(
             `Model "${cfg.modelName}" spent the whole response on reasoning (thinking mode) without producing an answer — increase max tokens, or disable thinking for this model in LM Studio (model loader → reasoning), or pick an instruct variant`,
           );
         } else {

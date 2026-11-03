@@ -98,6 +98,13 @@ export interface DetectionRequest {
    *   image pixels (viewport + dataset prompts); take it as-is (clamped only).
    */
   readonly bboxSpace?: BboxSpace;
+  /**
+   * What to do when a reasoning model spends the whole answer on thinking.
+   * - `no-think` (default): retry once with thinking switched off.
+   * - `none`: throw `ThinkingTruncatedError` so the caller can retry its own
+   *   way first (e.g. smaller category batches, thinking still on).
+   */
+  readonly thinkingFallback?: 'no-think' | 'none';
   /** Resolved model configuration (provider, model name, vlMode, etc.). */
   readonly modelConfig: DPHModelConfig;
 }

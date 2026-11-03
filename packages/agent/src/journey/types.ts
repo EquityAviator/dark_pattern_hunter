@@ -181,7 +181,16 @@ export interface JourneyRecord {
 	blockedActions: { at: string; tool: string; reason: string; stop: boolean; elementText?: string }[]
 	rechecks?: RecheckRecord[]
 	/** How the navigator prompt was fitted to the model's context window. */
-	promptPlan?: { contextTokens: number; pageChars: number; historySteps: number; compact: boolean }
+	promptPlan?: {
+		contextTokens: number
+		pageChars: number
+		historySteps: number
+		compact: boolean
+		/** Tokens kept free for reasoning (0: not a reasoning model). */
+		thinkingTokens: number
+	}
+	/** Steps whose reasoning used up the window and were re-asked with thinking off. */
+	noThinkSteps?: number
 	/** Flow analyzer output (deterministic, Phase 2). */
 	analysis?: JourneyAnalysis
 	/** Post-journey analysis (re-checks, analyzer, vision) is still running. */

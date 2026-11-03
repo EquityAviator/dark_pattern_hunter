@@ -128,7 +128,7 @@ describe('page budget', () => {
 		expect(out).toContain('[2]<button>Add to cart />')
 		expect(out).toContain('*[3]<button>Buy now />')
 		expect(out).not.toContain('Long description')
-		expect(out).toMatch(/trimmed to fit/)
+		expect(out).toMatch(/did not fit; scroll down/)
 		expect(trimPageContent('short', 200)).toBe('short')
 	})
 

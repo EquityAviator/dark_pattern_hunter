@@ -156,6 +156,13 @@ export interface AgentConfig extends LLMConfig {
 	maxHistorySteps?: number
 
 	/**
+	 * Review a `done` call before the task ends. Return a message to refuse
+	 * it: the message is shown to the model as an observation and the loop
+	 * continues. (DPH addition — stops small models from quitting early.)
+	 */
+	reviewDone?: (input: { success: boolean; text: string }) => string | undefined | Promise<string | undefined>
+
+	/**
 	 * Completely override the default system prompt.
 	 * @experimental Use with caution - incorrect prompts may break agent behavior.
 	 */

@@ -4,7 +4,11 @@
  *   1. Timer / stock re-check (J2 procedure): pages that showed a countdown or
  *      a stock claim are loaded again in a background tab and read once more.
  *   2. Vision detection on the captured milestone screenshots, with the same
- *      detection service and taxonomy as Live Guard's quick scan.
+ *      detection service and taxonomy as Live Guard's quick scan. Reasoning
+ *      stays on: on small context windows the screenshot is sent at most
+ *      1024px wide (fewer image tokens, more room to think), and a capture
+ *      whose answer was all reasoning is re-asked in three category batches
+ *      before any batch falls back to thinking off (`detectKeepingThinking`).
  *
  * The deterministic flow analyzer (`analyzeJourney`) runs in the runner
  * before and after these steps.
@@ -19,7 +23,7 @@ import {
 } from '@darkpatternhunter/agent';
 import type { DPHModelConfig } from '@darkpatternhunter/configuration';
 import { TAXONOMY_ENTRIES } from '@darkpatternhunter/domain';
-import { createInferenceService } from '@darkpatternhunter/inference';
+import { createInferenceService, detectKeepingThinking } from '@darkpatternhunter/inference';
 
 /** Vision calls per journey (each capture is one call). */
 const MAX_VISION_SHOTS = 8;
@@ -97,20 +101,59 @@ function visionTargets(record: JourneyRecord): { stepIndex: number; shotIndex: n
   return out.slice(0, MAX_VISION_SHOTS);
 }
 
+/**
+ * Re-encode a PNG capture so its long side is at most `maxSide` px (JPEG).
+ * Vision models bill images by area (Qwen-VL: one token per 28×28 px), so a
+ * 1920×1080 capture costs ~2.6K tokens and a 1024×576 one ~0.75K.
+ */
+async function fitImage(
+  pngBase64: string,
+  width: number,
+  height: number,
+  maxSide: number,
+): Promise<{ dataUrl: string; width: number; height: number; scale: number }> {
+  const scale = Math.min(1, maxSide / Math.max(width, height));
+  if (scale >= 1 || typeof OffscreenCanvas === 'undefined') {
+    return { dataUrl: `data:image/png;base64,${pngBase64}`, width, height, scale: 1 };
+  }
+  const blob = await (await fetch(`data:image/png;base64,${pngBase64}`)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  const canvas = new OffscreenCanvas(w, h);
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
+  const out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
+  const bytes = new Uint8Array(await out.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { dataUrl: `data:image/jpeg;base64,${btoa(binary)}`, width: w, height: h, scale };
+}
+
+export interface VisionRunStats {
+  /** Captures that needed category batches. */
+  batchedShots: number;
+  /** Batches answered with thinking off (last resort). */
+  noThinkBatches: number;
+}
+
 export async function runVisionDetection(
   record: JourneyRecord,
   model: DPHModelConfig,
   options: {
     domChars: number;
+    /** Long-side cap for screenshots sent to the model (small context windows). */
+    maxImageSide?: number;
     rateLimitDelayMs: number;
     shouldStop: () => boolean;
     onProgress: (detections: CaptureDetection[], analysedShots: number) => void;
   },
-): Promise<{ detections: CaptureDetection[]; analysedShots: number; errors: string[] }> {
+): Promise<{ detections: CaptureDetection[]; analysedShots: number; errors: string[]; stats: VisionRunStats }> {
   const service = createInferenceService(model);
   const detections: CaptureDetection[] = [];
   const errors: string[] = [];
   let analysedShots = 0;
+  const stats: VisionRunStats = { batchedShots: 0, noThinkBatches: 0 };
   const targets = visionTargets(record);
 
   for (const [i, t] of targets.entries()) {
@@ -120,15 +163,16 @@ export async function runVisionDetection(
     const shot = step?.screenshots[t.shotIndex];
     if (!shot) continue;
     try {
-      const response = await service.detect({
-        screenshot: shot.data,
+      const image = await fitImage(shot.data, shot.width, shot.height, options.maxImageSide ?? Infinity);
+      const response = await detectKeepingThinking(service, {
+        screenshot: image.dataUrl,
         dom: step.evidence?.visibleText.slice(0, options.domChars),
         url: step.url,
         pageTitle: step.title,
         viewportIndex: t.shotIndex,
         viewportLabel: step.milestones.length ? `${step.milestones.join(', ')} page` : 'journey page',
-        imageWidth: shot.width,
-        imageHeight: shot.height,
+        imageWidth: image.width,
+        imageHeight: image.height,
         language: 'english',
         promptVariant: 'viewport',
         bboxSpace: 'pixelXYWH',
@@ -136,6 +180,11 @@ export async function runVisionDetection(
         scanSessionId: record.id,
         modelConfig: model,
       });
+      if (response.mode === 'batched') stats.batchedShots++;
+      stats.noThinkBatches += response.noThinkBatches;
+      for (const f of response.failedBatches) errors.push(f);
+      // Boxes come back in the sent image's pixels; map them to the capture.
+      const k = 1 / image.scale;
       for (const d of response.detections) {
         detections.push({
           stepIndex: t.stepIndex,
@@ -145,7 +194,9 @@ export async function runVisionDetection(
           severity: d.severity,
           evidence: d.evidence,
           description: d.description,
-          bbox: d.hasBbox ? { x: d.bbox.x, y: d.bbox.y, width: d.bbox.width, height: d.bbox.height } : undefined,
+          bbox: d.hasBbox
+            ? { x: d.bbox.x * k, y: d.bbox.y * k, width: d.bbox.width * k, height: d.bbox.height * k }
+            : undefined,
         });
       }
     } catch (error) {
@@ -154,5 +205,5 @@ export async function runVisionDetection(
     analysedShots++;
     options.onProgress([...detections], analysedShots);
   }
-  return { detections, analysedShots, errors };
+  return { detections, analysedShots, errors, stats };
 }

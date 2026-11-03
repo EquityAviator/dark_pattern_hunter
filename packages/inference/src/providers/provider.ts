@@ -49,6 +49,12 @@ export interface ProviderChatRequest {
    * - `undefined` — let the provider decide.
    */
   readonly responseFormat?: 'json' | 'text';
+  /**
+   * Ask a thinking-capable model to answer without reasoning (Qwen `/no_think`
+   * soft switch + `enable_thinking: false`). Used on the retry after a
+   * response that was all reasoning.
+   */
+  readonly noThink?: boolean;
 }
 
 /**

@@ -488,7 +488,45 @@ describe('inference-service — end-to-end with mocked provider', () => {
     expect(calls).toHaveLength(2);
     expect(calls[0].modelConfig.maxTokens).toBe(2048);
     expect(calls[1].modelConfig.maxTokens).toBe(4096); // doubled on retry
+    expect(calls[0].noThink).toBe(false);
+    expect(calls[1].noThink).toBe(true); // retry asks for no thinking
     expect(response.detections).toEqual([]);
+  });
+
+  it('detect() on a local server retries with thinking off, not with more tokens', async () => {
+    const calls: ProviderChatRequest[] = [];
+    const provider: InferenceProvider = {
+      name: 'mock',
+      async chat(request: ProviderChatRequest): Promise<ProviderChatResponse> {
+        calls.push(request);
+        return {
+          content:
+            calls.length === 1
+              ? '<think>Long reasoning about the flash sale banner that never ends'
+              : JSON.stringify({ patterns: [], summary: { total_patterns: 0 } }),
+          usage: {},
+          modelName: 'qwen3.5-9b-moq',
+          latencyMs: 500,
+        };
+      },
+    };
+    const local = makeModelConfig({ provider: 'lmstudio' });
+    const rateLimiter = new RateLimiter(local, { nowImpl: () => 0, sleepImpl: async () => {} });
+    const service = createInferenceService(local, { provider, rateLimiter });
+    await service.detect({
+      screenshot: SAMPLE_SCREENSHOT,
+      imageWidth: 1920,
+      imageHeight: 1080,
+      language: 'english',
+      promptVariant: 'viewport',
+      taxonomy: TAXONOMY_ENTRIES,
+      scanSessionId: 'test-session',
+      modelConfig: local,
+      viewportIndex: 0,
+    });
+    expect(calls).toHaveLength(2);
+    expect(calls[1].noThink).toBe(true);
+    expect(calls[1].modelConfig.maxTokens).toBe(calls[0].modelConfig.maxTokens);
   });
 
   it('detect() escalates at most once, then surfaces the reasoning error', async () => {

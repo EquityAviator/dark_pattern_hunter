@@ -31,8 +31,10 @@ const STATUS_COLOR: Record<JourneyRecord['status'], string> = {
   error: 'error',
 };
 
-function describeAction(step: JourneyRecord['steps'][number]): string {
+function describeAction(step: JourneyRecord['steps'][number], isLast: boolean): string {
   if (!step.action) return 'Start';
+  // A done that was not the last step was refused by the done guard.
+  if (step.action.tool === 'done' && !isLast) return 'done (refused: journey not finished, agent told to continue)';
   const input = step.action.input as Record<string, unknown> | undefined;
   const detail = input && Object.keys(input).length ? ` ${JSON.stringify(input)}` : '';
   return `${step.action.tool}${detail}`;
@@ -182,6 +184,9 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
               Model context {record.promptPlan.contextTokens.toLocaleString()} tokens ·{' '}
               {record.promptPlan.compact ? 'compact prompt' : 'full prompt'} · page up to{' '}
               {record.promptPlan.pageChars.toLocaleString()} chars · last {record.promptPlan.historySteps} steps
+              {record.promptPlan.thinkingTokens > 0 &&
+                ` · thinking on (${record.promptPlan.thinkingTokens.toLocaleString()} tokens reserved)`}
+              {(record.noThinkSteps ?? 0) > 0 && ` · ${record.noThinkSteps} step(s) re-asked with thinking off`}
             </Text>
           )}
           {record.outcome && (
@@ -209,7 +214,7 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
                 <Space direction="vertical" size={2} style={{ width: '100%' }}>
                   <Space wrap size={4}>
                     <Text style={{ fontSize: 12 }} strong>
-                      {describeAction(step)}
+                      {describeAction(step, step.index === record.steps.length - 1)}
                     </Text>
                     {step.milestones.map((m) => (
                       <Tag key={m} color="geekblue" style={{ fontSize: 11 }}>

@@ -26,9 +26,12 @@ import {
 	createPolicy,
 	createPolicyTools,
 	detectMilestones,
+	disableQwenThinking,
 	evaluateNavigation,
+	isReasoningModel,
 	observeStep,
 	planPromptBudget,
+	reviewDone,
 	resolveContextTokens,
 	toAgentLLMConfig,
 	trimPageContent,
@@ -57,6 +60,9 @@ export class JourneyRunner extends EventTarget {
 	private terminalReached = false
 	private stopReason = ''
 	private cancelAnalysis = false
+	/** Milestones of the page the agent last saw (for the done guard). */
+	private lastMilestones: MilestoneId[] = []
+	private doneRefusals = 0
 	/** Prompt plan of the current journey (shown in the panel). */
 	private contextInfo: JourneyRecord['promptPlan']
 	record: JourneyRecord | null = null
@@ -80,15 +86,17 @@ export class JourneyRunner extends EventTarget {
 		const llm = toAgentLLMConfig(model)
 		// Fit the prompt into the model's context window. Local models on 6–8 GB
 		// GPUs run 6K–8K tokens: they get the compact prompt, fewer tools and a
-		// short history, and the page fills whatever is left.
+		// short history; local reasoning models keep thinking ON with room
+		// reserved for it, and the page fills whatever is left.
 		const contextTokens = await resolveContextTokens(model)
+		const isLocal = ['lmstudio', 'ui-tars', 'vllm'].includes(model.provider)
 		const fullInstructions = buildJourneyInstructions(script)
 		const compactInstructions = buildJourneyInstructions(script, { compact: true })
 		const budget = planPromptBudget(contextTokens, {
 			fullFixedChars: DEFAULT_SYSTEM_PROMPT_CHARS + fullInstructions.length + script.goal.length + TOOL_SCHEMA_CHARS.full,
 			compactFixedChars:
 				COMPACT_SYSTEM_PROMPT.length + compactInstructions.length + script.goal.length + TOOL_SCHEMA_CHARS.compact,
-		})
+		}, { thinking: isLocal && isReasoningModel(model.modelName) })
 		let pageChars = budget.pageChars
 		this.contextInfo = { contextTokens, ...budget }
 		const policy = createPolicy(start.url, {
@@ -100,6 +108,8 @@ export class JourneyRunner extends EventTarget {
 		this.terminalReached = false
 		this.stopReason = ''
 		this.cancelAnalysis = false
+		this.lastMilestones = []
+		this.doneRefusals = 0
 		this.record = {
 			id: `journey-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 			scriptId: script.id,
@@ -135,9 +145,31 @@ export class JourneyRunner extends EventTarget {
 			customSystemPrompt: budget.compact ? COMPACT_SYSTEM_PROMPT : undefined,
 			transformPageContent: (content) => trimPageContent(content, pageChars),
 			maxHistorySteps: budget.historySteps,
-			customFetch: createOverflowRetryFetch(fetch.bind(globalThis), (chars) => {
-				pageChars = Math.min(pageChars, chars)
-			}),
+			reviewDone: () => {
+				const steps = this.record?.steps ?? []
+				const refusal = reviewDone(script, {
+					milestones: this.lastMilestones,
+					steps: steps.length,
+					pages: new Set(steps.map((s) => stripHash(s.url))).size,
+					refusals: this.doneRefusals,
+				})
+				if (refusal) this.doneRefusals++
+				return refusal
+			},
+			customFetch: createOverflowRetryFetch(
+				fetch.bind(globalThis),
+				(chars) => {
+					pageChars = Math.min(pageChars, chars)
+				},
+				2,
+				isLocal
+					? {
+							// Only the step whose reasoning ran out is re-asked without thinking.
+							noThink: disableQwenThinking,
+							onNoThink: () => this.update({ noThinkSteps: (this.record?.noThinkSteps ?? 0) + 1 }),
+						}
+					: {}
+			),
 			customTools,
 			navigationGuard: (url) => {
 				const verdict = evaluateNavigation(url, policy)
@@ -198,18 +230,27 @@ export class JourneyRunner extends EventTarget {
 			const result = await runVisionDetection(this.record, model, {
 				// Page text beside the screenshot: keep it short on small context windows.
 				domChars: this.contextInfo?.compact ? 1200 : 6000,
+				// Fewer image tokens leave the model room to reason on 6K–8K windows.
+				maxImageSide: this.contextInfo?.compact ? 1024 : undefined,
 				rateLimitDelayMs: await getRateLimitDelay(),
 				shouldStop: stop,
 				onProgress: (detections, analysedShots) =>
 					this.update({ vision: { status: 'running', analysedShots, detections } }),
 			})
-			const allFailed = result.errors.length > 0 && result.errors.length >= result.analysedShots
+			const allFailed = result.analysedShots > 0 && !result.detections.length && result.errors.length >= result.analysedShots
+			const notes: string[] = []
+			if (result.stats.batchedShots)
+				notes.push(
+					`${result.stats.batchedShots} capture(s) were analysed in 3 category batches so the model could keep reasoning.`
+				)
+			if (result.stats.noThinkBatches)
+				notes.push(`${result.stats.noThinkBatches} batch(es) still ran out and were answered with thinking off.`)
+			if (result.errors.length)
+				notes.push(`${result.errors.length} call(s) failed: ${explainModelError(result.errors[0])}`)
 			this.update({
 				vision: {
 					status: allFailed ? 'error' : 'done',
-					message: result.errors.length
-						? `${result.errors.length} of ${result.analysedShots} captures failed: ${explainModelError(result.errors[0])}`
-						: undefined,
+					message: notes.length ? notes.join('\n') : undefined,
 					analysedShots: result.analysedShots,
 					detections: result.detections,
 				},
@@ -273,6 +314,7 @@ export class JourneyRunner extends EventTarget {
 		const snapshot = await rpc.getEvidenceSnapshot()
 		if (!snapshot) return
 		const milestones = detectMilestones(snapshot)
+		this.lastMilestones = milestones
 
 		const last = [...agent.history].reverse().find((e) => e.type === 'step')
 		const step: JourneyStepRecord = {

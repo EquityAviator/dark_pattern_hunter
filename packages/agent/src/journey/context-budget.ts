@@ -40,7 +40,24 @@ export interface PromptBudget {
 	/** History steps kept in the prompt. */
 	historySteps: number
 	compact: boolean
+	/** Tokens kept free for the model's reasoning before it answers (0: not a reasoning model). */
+	thinkingTokens: number
 }
+
+/**
+ * Local reasoning models (they think before the tool call). Thinking stays
+ * on — it is what makes a small model navigate well — so the prompt plan
+ * keeps room for it.
+ */
+export function isReasoningModel(modelName: string): boolean {
+	return /qwen3|qwq|deepseek-r1|[-_]r1\b|think|reason|magistral|gpt-oss|phi-4-(mini-)?reasoning|exaone-deep|glm-4\.[5-9]/i.test(
+		modelName
+	)
+}
+
+/** Share of the window reserved for reasoning on small contexts (capped). */
+const THINKING_SHARE = 0.15
+const MAX_THINKING_TOKENS = 2000
 
 const INDEXED_LINE = /^\s*\*?\[\d+\]/
 
@@ -49,9 +66,15 @@ const INDEXED_LINE = /^\s*\*?\[\d+\]/
  * given the size of everything else in the prompt (`fixedChars`: system
  * prompt + instructions + task + tool schemas) and the kept history.
  */
-export function pageCharBudget(contextTokens: number, fixedChars = 19_500, historySteps = 12): number {
+export function pageCharBudget(
+	contextTokens: number,
+	fixedChars = 19_500,
+	historySteps = 12,
+	thinkingTokens = 0
+): number {
 	const fixedTokens = Math.ceil((fixedChars + FRAME_CHARS) / PROSE_CHARS_PER_TOKEN)
-	const free = contextTokens - fixedTokens - historySteps * HISTORY_STEP_TOKENS - REPLY_TOKENS - SAFETY_TOKENS
+	const free =
+		contextTokens - fixedTokens - historySteps * HISTORY_STEP_TOKENS - REPLY_TOKENS - SAFETY_TOKENS - thinkingTokens
 	return Math.max(MIN_PAGE_CHARS, Math.min(MAX_PAGE_CHARS, Math.round(free * CHARS_PER_TOKEN)))
 }
 
@@ -61,12 +84,21 @@ export function pageCharBudget(contextTokens: number, fixedChars = 19_500, histo
  */
 export function planPromptBudget(
 	contextTokens: number,
-	sizes: { fullFixedChars: number; compactFixedChars: number }
+	sizes: { fullFixedChars: number; compactFixedChars: number },
+	options: { thinking?: boolean } = {}
 ): PromptBudget {
 	const compact = contextTokens <= COMPACT_CONTEXT_TOKENS
 	const historySteps = compact ? 3 : 12
 	const fixed = compact ? sizes.compactFixedChars : sizes.fullFixedChars
-	return { compact, historySteps, pageChars: pageCharBudget(contextTokens, fixed, historySteps) }
+	const thinkingTokens = options.thinking
+		? Math.min(MAX_THINKING_TOKENS, Math.round(contextTokens * THINKING_SHARE))
+		: 0
+	return {
+		compact,
+		historySteps,
+		thinkingTokens,
+		pageChars: pageCharBudget(contextTokens, fixed, historySteps, thinkingTokens),
+	}
 }
 
 /**
@@ -77,7 +109,7 @@ export function planPromptBudget(
 export function trimPageContent(content: string, maxChars: number): string {
 	if (content.length <= maxChars) return content
 	const lines = content.split('\n')
-	const note = '\n[... page content trimmed to fit the model; scroll to see more ...]'
+	const note = '\n[... more of this view did not fit; scroll down half a page to see the rest ...]'
 	const budget = Math.max(0, maxChars - note.length)
 
 	const indexedChars = lines.reduce((n, l) => (INDEXED_LINE.test(l) ? n + l.length + 1 : n), 0)
@@ -141,13 +173,30 @@ export async function resolveContextTokens(
 const BROWSER_STATE = /(<browser_state>\n)([\s\S]*?)(\n<\/browser_state>)/
 
 /**
- * Wrap `fetch` so a context-overflow 400 is retried with the page halved.
- * `onShrink` lets the caller lower its budget for the following steps.
+ * True when a chat-completion reply has no tool call because the model's
+ * reasoning used up the room (cut off at the context end, or reasoning only).
+ */
+export function isThinkingExhausted(data: any): boolean {
+	const choice = data?.choices?.[0]
+	if (!choice || choice.message?.tool_calls?.length) return false
+	const reasoning = choice.message?.reasoning_content ?? choice.message?.reasoning ?? ''
+	const content = typeof choice.message?.content === 'string' ? choice.message.content : ''
+	return choice.finish_reason === 'length' || (!!String(reasoning).trim() && !content.includes('{'))
+}
+
+/**
+ * Wrap `fetch` for small local windows:
+ *   - a context-overflow 400 is re-sent with the page halved (`onShrink`
+ *     lets the caller lower its budget for the following steps);
+ *   - with `noThink`, a reply whose reasoning used up the room is re-sent
+ *     once for THIS step with thinking off — thinking stays on for every
+ *     other step (`onNoThink` counts these fallbacks).
  */
 export function createOverflowRetryFetch(
 	baseFetch: typeof fetch,
 	onShrink: (newPageChars: number) => void,
-	maxShrinks = 2
+	maxShrinks = 2,
+	options: { noThink?: (body: Record<string, unknown>) => Record<string, unknown>; onNoThink?: () => void } = {}
 ): typeof fetch {
 	return async (input, init) => {
 		let response = await baseFetch(input, init)
@@ -160,6 +209,21 @@ export function createOverflowRetryFetch(
 			onShrink(shrunk.pageChars)
 			body = shrunk.body
 			response = await baseFetch(input, { ...init, body })
+		}
+		if (options.noThink && body && response.ok) {
+			const data = await response
+				.clone()
+				.json()
+				.catch(() => undefined)
+			if (isThinkingExhausted(data)) {
+				try {
+					const fallback = JSON.stringify(options.noThink(JSON.parse(body)))
+					options.onNoThink?.()
+					response = await baseFetch(input, { ...init, body: fallback })
+				} catch {
+					// unparsable body: keep the original response
+				}
+			}
 		}
 		return response
 	}

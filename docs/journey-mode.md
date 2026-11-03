@@ -28,13 +28,53 @@ The runner reads the model's loaded context length (LM Studio `/api/v0/models`, 
 
 | Context | Mode | Navigator prompt | History | Page text per step |
 |---|---|---|---|---|
-| ≤ 12K tokens (e.g. 6144 / 8192 on a 6–8 GB GPU) | compact | short system prompt (~1.6K chars), short rules, no `ask_user` / `scroll_horizontally` / `close_tab` tools | last 3 steps | ≥ 5K chars at 6K, ≥ 11K chars at 8K |
+| ≤ 12K tokens (e.g. 6144 / 8192 on a 6–8 GB GPU) | compact | short system prompt (~1.6K chars), short rules, no `ask_user` / `scroll_horizontally` / `close_tab` tools | last 3 steps | with thinking on: 4.8–5.5K chars at 6K, 10–10.7K at 8K (a Daraz product view is 2–4.5K) |
 | > 12K tokens | full | upstream prompt and all tools | last 12 steps | up to 40K chars |
 
-Clickable lines are kept before plain text when the page is cut. If the server still
-reports an overflow, the request is re-sent with half the page. Vision detection on the
-captures sends at most 1,200 characters of page text in compact mode. Load the model with
-at least 6144 context; 8192 gives the agent noticeably more of each page.
+Clickable lines are kept before plain text when the page is cut, and the cut tells the
+agent to scroll for the rest. If the server still reports an overflow, the request is
+re-sent with half the page. Load the model with at least 6144 context; 8192 gives the
+agent noticeably more of each page.
+
+The trimming only limits what the navigator reads. The evidence the detectors use (the
+evidence snapshot with every element, form control and popup, and the screenshots) is
+always taken from the full page.
+
+### Reasoning models: thinking stays on
+
+A small model navigates and detects noticeably worse with thinking off, so the runner keeps
+it on and makes room for it instead of disabling it.
+
+**Navigator.**
+- For local reasoning models (Qwen3 / 3.5, DeepSeek-R1, QwQ, gpt-oss…), 15% of the window
+  is reserved for reasoning: about 1.2K tokens at 8K. The page budget shrinks to match.
+- The vendored model patch sends `enable_thinking: false` for every Qwen request. Local
+  requests drop that flag.
+- If one step's reasoning still uses up the window (the reply is cut off or has no tool
+  call), only that step is re-asked with thinking off. The panel counts these steps.
+
+**Vision scan of captures** (`detectKeepingThinking` in `packages/inference`):
+1. On small windows the screenshot is sent at most 1024px wide. Qwen-VL bills one token per
+   28×28 px, so a 1920×1080 capture costs about 2.6K tokens and a 1024×576 one about
+   0.75K. Boxes are scaled back to the capture.
+2. The model gets the whole taxonomy with thinking on.
+3. If the answer was all reasoning, the capture is asked again in three themed category
+   batches with thinking on: pressure, price, and interface/flow, 6 categories each. Every
+   category is still asked about exactly once.
+4. Only a batch that still runs out is answered with thinking off.
+
+The results panel says how many captures needed batches and how many batches fell back.
+
+Before this change, a reply that was all reasoning failed the capture without any retry:
+the provider threw a plain `Error`, not `ThinkingTruncatedError`.
+
+### Small models quitting early
+
+Small models often call `done` on the first step and describe clicks they never made.
+The done guard (`packages/agent/src/journey/done-guard.ts`) refuses a `done` before the
+script's stop point or a wall the script reports (sign-in, CAPTCHA, address form), and
+tells the model the next action ("click Add to Cart"). After 2 refusals `done` is accepted.
+Refused steps show as "done (refused…)" in the timeline.
 
 ### Troubleshooting model errors
 

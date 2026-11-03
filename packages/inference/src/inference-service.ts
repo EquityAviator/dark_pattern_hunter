@@ -119,36 +119,44 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
   /**
    * Call the provider and parse its JSON answer, with one automatic
    * escalation retry for reasoning models: if the model spent the whole
-   * response on thinking (`ThinkingTruncatedError`), re-ask with a doubled
-   * max-token budget (capped at 16384) so it has room to finish thinking
-   * AND write the answer.
+   * response on thinking (`ThinkingTruncatedError`), re-ask with thinking
+   * switched off (`noThink`). Cloud models also get a doubled max-token
+   * budget (capped at 16384); local servers do not, because their context
+   * window (often 6K–8K) is the real limit and more tokens only means more
+   * thinking.
    */
   private async chatWithThinkingEscalation(
     messages: readonly ProviderMessage[],
     modelConfig: DPHModelConfig,
     label: string,
+    thinkingFallback: 'no-think' | 'none' = 'no-think',
   ): Promise<{ providerResponse: ProviderChatResponse; parsed: unknown }> {
     let cfg = modelConfig;
+    let noThink = false;
     for (let attempt = 0; ; attempt++) {
       const chatRequest: ProviderChatRequest = {
         messages,
         modelConfig: cfg,
         responseFormat: 'json',
+        noThink,
       };
       // eslint-disable-next-line no-await-in-loop -- escalation is intentionally sequential
-      const providerResponse = await this.rateLimiter.execute(
-        () => this.provider.chat(chatRequest),
-        { label },
-      );
       try {
+        const providerResponse = await this.rateLimiter.execute(
+          () => this.provider.chat(chatRequest),
+          { label },
+        );
         const parsed = safeParseJson(providerResponse.content, cfg.vlMode);
         return { providerResponse, parsed };
       } catch (err) {
-        if (err instanceof ThinkingTruncatedError && attempt === 0) {
-          cfg = {
-            ...cfg,
-            maxTokens: Math.min((cfg.maxTokens || 4096) * 2, 16384),
-          };
+        if (err instanceof ThinkingTruncatedError && attempt === 0 && thinkingFallback === 'no-think') {
+          noThink = true;
+          if (!['lmstudio', 'ui-tars', 'vllm'].includes(cfg.provider)) {
+            cfg = {
+              ...cfg,
+              maxTokens: Math.min((cfg.maxTokens || 4096) * 2, 16384),
+            };
+          }
           continue;
         }
         throw err;
@@ -200,6 +208,7 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
       messages,
       request.modelConfig,
       `detection-${variant}`,
+      request.thinkingFallback,
     );
 
     // 5. Normalize into a RawDetectionResponse.

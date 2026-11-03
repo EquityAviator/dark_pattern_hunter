@@ -201,9 +201,6 @@ If no patterns detected, return:
  * Behaviorally equivalent: legacy `AUTO_LABELING_PROMPT` (with the
  * `${DARK_PATTERN_TAXONOMY.join('\n')}` interpolation expanded).
  */
-export function buildViewportDetectionPrompt(): string {
-  return VIEWPORT_DETECTION_PROMPT_BODY.replace(
-    '{TAXONOMY}',
-    DARK_PATTERN_TAXONOMY.join('\n'),
-  );
+export function buildViewportDetectionPrompt(labels: readonly string[] = DARK_PATTERN_TAXONOMY): string {
+  return VIEWPORT_DETECTION_PROMPT_BODY.replace('{TAXONOMY}', labels.join('\n'));
 }

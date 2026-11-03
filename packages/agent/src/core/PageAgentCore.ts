@@ -314,7 +314,18 @@ export class PageAgentCore extends EventTarget {
 						rawRequest: result.rawRequest,
 					})
 
-					if (actionName === 'done') {
+					// DPH: a caller may refuse a premature done; the objection reaches the
+					// model as an observation and the loop continues.
+					const objection =
+						actionName === 'done'
+							? await this.config.reviewDone?.({
+									success: action.input?.success ?? false,
+									text: action.input?.text || '',
+								})
+							: undefined
+					if (objection) this.pushObservation(objection)
+
+					if (actionName === 'done' && !objection) {
 						const success = action.input?.success ?? false
 						const data = action.input?.text || 'no text provided'
 						console.log(chalk.green.bold('Task completed'), success, data)

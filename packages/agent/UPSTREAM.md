@@ -39,7 +39,8 @@ the page-JS extension API / auth token, `constants.ts` (demo endpoints).
 - **extension/tabTools.ts:** `navigationGuard` on `open_new_tab`.
 - **extension/TabsController.ts:** tab-group title; `TabMeta.status` casts for older
   `@types/chrome`.
-- **agent/core/PageAgentCore.ts + types.ts:** `maxHistorySteps` option (only the last N
+- **agent/core/PageAgentCore.ts + types.ts:** `reviewDone` hook (a refused `done` becomes an
+  observation and the loop continues); `maxHistorySteps` option (only the last N
   steps go into `<agent_history>`), for small local context windows.
 - **agent/llms/chatCompletion.ts:** `assertResponseOk` reads every provider's error shape
   (LM Studio's `{error:"..."}` string, OpenRouter `metadata.raw`, Gemini arrays, `detail`),
@@ -48,6 +49,10 @@ the page-JS extension API / auth token, `constants.ts` (demo endpoints).
 - **agent/llms/utils.ts, OpenAIClient.ts, AnthropicClient.ts:** request bodies go through
   `toRequestJson`, which replaces lone UTF-16 surrogates (page text cut mid-emoji) that
   strict servers reject with a bare 400.
+
+- **llms/utils.ts `modelPatch` (unchanged, overridden):** upstream sends `enable_thinking: false`
+  for every Qwen request; Journey mode drops it for local servers (`keepThinking`) so small
+  reasoning models keep thinking, with a per-step thinking-off fallback.
 
 New (not upstream): `packages/agent/src/journey/**`, `apps/chrome-extension/src/agent/JourneyRunner.ts`,
 `apps/chrome-extension/src/agent/journeyPostProcess.ts`, `apps/chrome-extension/src/extension/journey/**`.

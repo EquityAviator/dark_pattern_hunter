@@ -81,7 +81,10 @@ export class DetectionPromptBuilder implements PromptBuilder {
    * Behaviorally equivalent: legacy `autoLabelScreenshot()` message construction.
    */
   private buildViewportMessages(ctx: PromptContext): readonly ProviderMessage[] {
-    const system = buildViewportDetectionPrompt();
+    // A request may carry a taxonomy subset (category batches for small
+    // reasoning models); the full list otherwise.
+    const labels = ctx.trusted.taxonomy?.length ? ctx.trusted.taxonomy.map((e) => e.label) : undefined;
+    const system = buildViewportDetectionPrompt(labels);
     const domExcerpt = ctx.untrusted.sanitizedDom ?? ctx.untrusted.domHtml ?? '';
     const truncatedDom = domExcerpt.substring(0, 2000);
 

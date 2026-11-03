@@ -59,3 +59,6 @@ export type {
   RateLimiterConfig,
   RateLimitState,
 } from './rate-limiter.js';
+
+// Reasoning-preserving detection cascade (category batches before thinking off).
+export * from './thinking-cascade.js';
