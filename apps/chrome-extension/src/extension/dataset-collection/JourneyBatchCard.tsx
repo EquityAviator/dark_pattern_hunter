@@ -1,16 +1,18 @@
 /**
- * Journey batch for Dataset Collection.
+ * Journey mode for Dataset Collection.
  *
- * Runs one journey script over a list of sites, one after another, in a
- * dedicated work tab (the navigator drives the active tab of this window).
+ * Two ways to run, like the single-page analysis above it:
+ *   - on the current page: the tab the side panel is open on, no new tab;
+ *   - over a list of URLs: one after another, in a dedicated work tab (the
+ *     navigator drives the active tab of this window).
  * Every finished journey is saved to the journey store and its captured
  * pages are added to the dataset, with vision labels, DOM-grounded boxes and
  * the multi-page findings in `entry.journey`.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Input, Progress, Select, Space, Table, Tag, Typography } from 'antd';
-import { NodeIndexOutlined, StopOutlined } from '@ant-design/icons';
+import { NodeIndexOutlined, PlayCircleOutlined, StopOutlined } from '@ant-design/icons';
 import { JOURNEY_SCRIPTS, type JourneyRecord } from '@darkpatternhunter/agent';
 import { JourneyRunner } from '../../agent/JourneyRunner';
 import { waitForTabComplete } from '../../agent/journeyPostProcess';
@@ -32,6 +34,14 @@ interface BatchRow {
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
 
 function parseUrls(text: string): string[] {
   const out: string[] = [];
@@ -61,6 +71,7 @@ export default function JourneyBatchCard({ disabled, onEntriesAdded }: JourneyBa
   const [vision, setVision] = useState(true);
   const [rows, setRows] = useState<BatchRow[]>([]);
   const [running, setRunning] = useState(false);
+  const [runMode, setRunMode] = useState<'current' | 'list' | null>(null);
   const [live, setLive] = useState<JourneyRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
@@ -72,55 +83,103 @@ export default function JourneyBatchCard({ disabled, onEntriesAdded }: JourneyBa
   const setRow = (i: number, patch: Partial<BatchRow>) =>
     setRows((prev) => prev.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
-  const run = async () => {
-    if (!urls.length) return;
+  // The page the side panel is open on, like "Analyze Current Page" above.
+  const [currentTab, setCurrentTab] = useState<{ id: number; url: string } | null>(null);
+  useEffect(() => {
+    const refresh = async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      setCurrentTab(tab?.id != null && tab.url ? { id: tab.id, url: tab.url } : null);
+    };
+    void refresh();
+    const onActivated = () => void refresh();
+    const onUpdated = (_id: number, info: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => {
+      if (tab.active && (info.url || info.status === 'complete')) void refresh();
+    };
+    chrome.tabs.onActivated.addListener(onActivated);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    return () => {
+      chrome.tabs.onActivated.removeListener(onActivated);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+    };
+  }, []);
+  const currentRunnable = !!currentTab && /^https?:\/\//i.test(currentTab.url);
+
+  /** Run one journey on a tab already showing its site; fills row `i`. */
+  const runOne = async (i: number, tabId: number, url: string) => {
+    setRow(i, { state: 'running' });
+    try {
+      const record = await runner.start(script, { tabId, url }, { vision, addToDataset: true });
+      const saved = runner.saved;
+      setRow(i, {
+        state: 'done',
+        status: record.status,
+        steps: record.steps.length,
+        pages: saved?.datasetEntries ?? 0,
+        found: (record.analysis?.findings.length ?? 0) + (record.vision?.detections.length ?? 0),
+        note: saved?.error ?? (record.status === 'error' ? record.outcome?.split('\n')[0] : undefined),
+      });
+      if (saved?.datasetEntries) onEntriesAdded();
+    } catch (err) {
+      setRow(i, { state: 'failed', note: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
+  /** Shared start / finish bookkeeping for both run modes. */
+  const withRun = async (mode: 'current' | 'list', rowsToRun: BatchRow[], body: () => Promise<void>) => {
     cancelled.current = false;
     setError(null);
     setRunning(true);
-    const initial: BatchRow[] = urls.map((url) => ({ url, state: 'waiting' }));
-    setRows(initial);
+    setRunMode(mode);
+    setRows(rowsToRun);
     const onUpdate = (e: Event) => setLive({ ...(e as CustomEvent<JourneyRecord>).detail });
     runner.addEventListener('update', onUpdate);
-
-    let tabId: number | undefined;
     try {
-      const tab = await chrome.tabs.create({ url: urls[0], active: true });
-      tabId = tab.id;
-      if (tabId == null) throw new Error('Could not open a work tab.');
-
-      for (const [i, url] of urls.entries()) {
-        if (cancelled.current) {
-          setRows((prev) => prev.map((r, j) => (j >= i ? { ...r, state: 'skipped' } : r)));
-          break;
-        }
-        setRow(i, { state: 'running' });
-        try {
-          if (i > 0) await chrome.tabs.update(tabId, { url, active: true });
-          await waitForTabComplete(tabId, PAGE_LOAD_TIMEOUT_MS).catch(() => undefined);
-          await sleep(SETTLE_MS);
-          const loaded = await chrome.tabs.get(tabId);
-          const record = await runner.start(script, { tabId, url: loaded.url || url }, { vision, addToDataset: true });
-          const saved = runner.saved;
-          setRow(i, {
-            state: 'done',
-            status: record.status,
-            steps: record.steps.length,
-            pages: saved?.datasetEntries ?? 0,
-            found: (record.analysis?.findings.length ?? 0) + (record.vision?.detections.length ?? 0),
-            note: saved?.error ?? (record.status === 'error' ? record.outcome?.split('\n')[0] : undefined),
-          });
-          if (saved?.datasetEntries) onEntriesAdded();
-        } catch (err) {
-          setRow(i, { state: 'failed', note: err instanceof Error ? err.message : String(err) });
-        }
-      }
+      await body();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       runner.removeEventListener('update', onUpdate);
       setRunning(false);
+      setRunMode(null);
       setLive(null);
     }
+  };
+
+  /** Journey on the page that is open now (no new tab). */
+  const runCurrent = async () => {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id == null || !tab.url || !/^https?:\/\//i.test(tab.url)) {
+      setError('Open a website in this window first (browser and extension pages cannot be used).');
+      return;
+    }
+    const { id, url } = tab;
+    await withRun('current', [{ url, state: 'waiting' }], () => runOne(0, id, url));
+  };
+
+  /** Journeys over the listed URLs, one after another, in one work tab. */
+  const runList = async () => {
+    if (!urls.length) return;
+    await withRun(
+      'list',
+      urls.map((url) => ({ url, state: 'waiting' })),
+      async () => {
+        const tab = await chrome.tabs.create({ url: urls[0], active: true });
+        const tabId = tab.id;
+        if (tabId == null) throw new Error('Could not open a work tab.');
+        for (const [i, url] of urls.entries()) {
+          if (cancelled.current) {
+            setRows((prev) => prev.map((r, j) => (j >= i ? { ...r, state: 'skipped' } : r)));
+            break;
+          }
+          setRow(i, { state: 'running' });
+          if (i > 0) await chrome.tabs.update(tabId, { url, active: true });
+          await waitForTabComplete(tabId, PAGE_LOAD_TIMEOUT_MS).catch(() => undefined);
+          await sleep(SETTLE_MS);
+          const loaded = await chrome.tabs.get(tabId);
+          await runOne(i, tabId, loaded.url || url);
+        }
+      }
+    );
   };
 
   const stop = async () => {
@@ -129,10 +188,11 @@ export default function JourneyBatchCard({ disabled, onEntriesAdded }: JourneyBa
   };
 
   return (
-    <Card size="small" title="Journey batch (multi-page dataset)" style={{ marginBottom: 16 }}>
+    <Card size="small" title="Journey mode (multi-page dataset)" style={{ marginBottom: 16 }}>
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-          Runs a journey script on each site in turn and adds every captured page to the dataset:
+          Runs a journey script on the current page, or on each listed site in turn, and adds every
+          captured page to the dataset:
           vision labels, DOM-grounded boxes (pre-ticked boxes, popups) and the multi-page findings
           (drip pricing, sneaked items, sign-in walls, timer resets) in each entry. Journeys never
           order, pay, submit or confirm.
@@ -171,20 +231,34 @@ export default function JourneyBatchCard({ disabled, onEntriesAdded }: JourneyBa
             message="This script needs you signed in on every site in the list."
           />
         )}
-        <Space>
+        <Space wrap>
           <Button
             type="primary"
+            icon={<PlayCircleOutlined />}
+            disabled={disabled || running || !currentRunnable}
+            loading={runMode === 'current'}
+            onClick={() => void runCurrent()}
+            title={currentTab?.url}
+          >
+            Run journey on current page{currentRunnable ? ` (${hostOf(currentTab!.url)})` : ''}
+          </Button>
+          <Button
             icon={<NodeIndexOutlined />}
             disabled={disabled || running || !urls.length}
-            loading={running}
-            onClick={() => void run()}
+            loading={runMode === 'list'}
+            onClick={() => void runList()}
           >
-            Run {urls.length || ''} journey{urls.length === 1 ? '' : 's'}
+            Run listed URLs{urls.length ? ` (${urls.length})` : ''}
           </Button>
           <Button icon={<StopOutlined />} disabled={!running} onClick={() => void stop()}>
-            Stop batch
+            Stop
           </Button>
         </Space>
+        {!currentRunnable && !running && (
+          <Text type="secondary" style={{ fontSize: 11 }}>
+            Open a shop page in this window to run on the current page, or paste URLs above.
+          </Text>
+        )}
         {error && <Alert type="error" showIcon message={error} />}
         {rows.length > 0 && (
           <>

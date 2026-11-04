@@ -177,7 +177,13 @@ journey id. Dataset Collection shows journey entries with a journey tag, their m
 and their flow findings. The training-JSON export carries the `journey` field.
 
 **Journey batch** (`apps/chrome-extension/src/extension/dataset-collection/JourneyBatchCard.tsx`).
-Pick a script, paste URLs (or fill with the Pakistani shop list) and run. The batch:
+The card offers two ways to run:
+- **Run journey on current page** works like *Analyze Current Page*. It runs on the tab the
+  side panel is open on, with no new tab, and is enabled whenever that tab shows a website.
+  The button names the site it will run on.
+- **Run listed URLs (N)** runs over the pasted URLs, or the Pakistani shop list.
+
+A listed-URL run:
 - opens one work tab, because the navigator drives the active tab of the window;
 - navigates it to each site in turn and runs the journey;
 - saves the journey and adds its pages to the dataset;
