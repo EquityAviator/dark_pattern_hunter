@@ -13,9 +13,9 @@ import {
 	TOOL_SCHEMA_CHARS,
 	buildJourneyInstructions,
 	createOverflowRetryFetch,
+	effectiveContextTokens,
 	pageCharBudget,
 	planPromptBudget,
-	resolveContextTokens,
 	trimPageContent,
 } from '../src/journey'
 
@@ -132,18 +132,12 @@ describe('page budget', () => {
 		expect(trimPageContent('short', 200)).toBe('short')
 	})
 
-	it('reads the loaded context length from LM Studio', async () => {
-		const fetchImpl = vi.fn(async (url: string) =>
-			url.endsWith('/api/v0/models')
-				? new Response(JSON.stringify({ data: [{ id: 'qwen2.5-7b-instruct', loaded_context_length: 8192 }] }))
-				: new Response('{}', { status: 404 })
-		) as unknown as typeof fetch
-		const ctx = await resolveContextTokens(
-			{ provider: 'lmstudio', modelName: 'qwen2.5-7b-instruct', baseUrl: 'http://localhost:1234/v1' } as any,
-			fetchImpl
-		)
-		expect(ctx).toBe(8192)
-		expect(await resolveContextTokens({ provider: 'openai', modelName: 'gpt-4o-mini' } as any, fetchImpl)).toBe(128_000)
+	it('plans with the discovered context, then the cached one, then a safe default', () => {
+		const base = { modelName: 'm', maxTokens: 1, temperature: 0, supportsImages: true }
+		expect(effectiveContextTokens({ ...base, provider: 'ollama' }, 6144)).toBe(6144)
+		expect(effectiveContextTokens({ ...base, provider: 'ollama', contextTokens: 4096 })).toBe(4096)
+		expect(effectiveContextTokens({ ...base, provider: 'lmstudio' })).toBe(8192)
+		expect(effectiveContextTokens({ ...base, provider: 'openai' })).toBe(128_000)
 	})
 
 	it('re-sends an overflowing request with the page halved', async () => {

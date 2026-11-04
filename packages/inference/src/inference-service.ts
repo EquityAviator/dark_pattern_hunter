@@ -14,7 +14,7 @@
  *     in one pipeline.
  */
 
-import type { DPHModelConfig } from '@darkpatternhunter/configuration';
+import { type DPHModelConfig, isLocalModel } from '@darkpatternhunter/configuration';
 import { asDetectionConfidence } from '@darkpatternhunter/domain';
 
 import type { DetectionRequest, VerificationRequest } from './inference-request.js';
@@ -76,7 +76,7 @@ export function createInferenceService(
   // For sync factory callers using Azure, they must use createInferenceServiceAsync().
   let provider: InferenceProvider | undefined = options?.provider;
   if (!provider) {
-    if (modelConfig.provider === 'azure') {
+    if (modelConfig.protocol === 'azure' || modelConfig.provider === 'azure') {
       throw new Error(
         'Azure provider requires async initialization. Use createInferenceServiceAsync() or pass options.provider.',
       );
@@ -151,7 +151,7 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
       } catch (err) {
         if (err instanceof ThinkingTruncatedError && attempt === 0 && thinkingFallback === 'no-think') {
           noThink = true;
-          if (!['lmstudio', 'ui-tars', 'vllm'].includes(cfg.provider)) {
+          if (!isLocalModel(cfg)) {
             cfg = {
               ...cfg,
               maxTokens: Math.min((cfg.maxTokens || 4096) * 2, 16384),

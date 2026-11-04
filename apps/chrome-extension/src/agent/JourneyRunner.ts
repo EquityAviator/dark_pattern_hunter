@@ -32,14 +32,15 @@ import {
 	observeStep,
 	planPromptBudget,
 	reviewDone,
-	resolveContextTokens,
+	effectiveContextTokens,
 	toAgentLLMConfig,
 	trimPageContent,
 } from '@darkpatternhunter/agent'
 import type { EvidenceSnapshot } from '@darkpatternhunter/page-controller'
 import { captureTabScreenshot, scrollToY } from '@darkpatternhunter/observation'
 
-import { getActiveModelConfig, getRateLimitDelay } from '../utils/aiConfig'
+import { getActiveModelConfig, getRateLimitDelay, isLocalModel } from '@darkpatternhunter/configuration'
+import { fetchContextTokens } from '@darkpatternhunter/inference'
 import { DEFAULT_SYSTEM_PROMPT_CHARS, MultiPageAgent } from './MultiPageAgent'
 import { addJourneyToDataset } from './journeyDataset'
 import { recheckPages, runVisionDetection } from './journeyPostProcess'
@@ -88,14 +89,21 @@ export class JourneyRunner extends EventTarget {
 	): Promise<JourneyRecord> {
 		if (this.running) throw new Error('A journey is already running.')
 
-		const model = await getActiveModelConfig()
+		// The navigator role falls back to the main model until a separate one is set.
+		const model = await getActiveModelConfig('navigator')
+		if (model.supportsTools === false) {
+			throw new Error(
+				`${model.modelName} does not support tool calling, which Journey mode needs — choose a tool-capable model in Settings.`
+			)
+		}
 		const llm = toAgentLLMConfig(model)
 		// Fit the prompt into the model's context window. Local models on 6–8 GB
 		// GPUs run 6K–8K tokens: they get the compact prompt, fewer tools and a
 		// short history; local reasoning models keep thinking ON with room
 		// reserved for it, and the page fills whatever is left.
-		const contextTokens = await resolveContextTokens(model)
-		const isLocal = ['lmstudio', 'ui-tars', 'vllm'].includes(model.provider)
+		// Ask the server now: the loaded context can change between runs.
+		const contextTokens = effectiveContextTokens(model, await fetchContextTokens(model))
+		const isLocal = isLocalModel(model)
 		const fullInstructions = buildJourneyInstructions(script)
 		const compactInstructions = buildJourneyInstructions(script, { compact: true })
 		const budget = planPromptBudget(contextTokens, {
@@ -203,7 +211,8 @@ export class JourneyRunner extends EventTarget {
 			agent.dispose()
 			this.agent = null
 		}
-		await this.postProcess(model, options.vision ?? true)
+		// Screenshot analysis uses the detection model (it needs vision, the navigator does not).
+		await this.postProcess(await getActiveModelConfig('detection'), options.vision ?? true)
 		await this.persist(options.addToDataset ?? false)
 		return this.record!
 	}

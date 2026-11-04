@@ -37,7 +37,7 @@ import {
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGlobalAIConfig } from '../../hooks/useGlobalAIConfig';
-import { getAIConfig, getActiveModelConfig } from '../../utils/aiConfig';
+import { getActiveModelConfig } from '@darkpatternhunter/configuration';
 import { drawBboxesOnImage } from '../../utils/bboxOverlay';
 import { buildFullPageCanvas, viewportToPageAbsolute, getImageDimensions, type ViewportCaptureWithDPR } from '../../utils/coordinateUtils';
 import {

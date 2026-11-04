@@ -25,7 +25,7 @@ import {
 } from '@darkpatternhunter/observation';
 import { sendToContentScript } from '@darkpatternhunter/browser';
 import { getDebug } from '@darkpatternhunter/configuration';
-import { getActiveModelConfig } from '../../utils/aiConfig';
+import { getActiveModelConfig } from '@darkpatternhunter/configuration';
 import { retrievePageContext, storePageContext, type RAGContextEntry } from '../../utils/ragStore';
 
 const debug = getDebug('live-guard');

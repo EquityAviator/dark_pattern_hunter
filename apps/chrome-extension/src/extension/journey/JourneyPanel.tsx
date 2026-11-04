@@ -55,7 +55,7 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
 
   const script = JOURNEY_SCRIPTS.find((s) => s.id === scriptId)!;
   const running = record?.status === 'running' || !!record?.analysing;
-  const canStart = readyState.isReady && tabId !== null && !running && /^https?:/.test(url);
+  const canStart = readyState.isReady && readyState.canUseTools && tabId !== null && !running && /^https?:/.test(url);
 
   const start = async () => {
     if (tabId === null) return;
@@ -145,6 +145,13 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
         </Space>
       </Card>
 
+      {readyState.isReady && !readyState.canUseTools && (
+        <Alert
+          type="warning"
+          showIcon
+          message="The selected model has no tool calling, which the journey agent needs. Choose a tool-capable model in Settings."
+        />
+      )}
       {error && <Alert type="error" showIcon closable message="Journey failed to start" description={error} />}
 
       {viewing ? (

@@ -28,8 +28,8 @@ describe('rate-limiter', () => {
       expect(pickRateLimitKey(makeConfig({ provider: 'lmstudio', baseUrl: 'http://localhost:1234/v1' }))).toBe('local');
     });
 
-    it('returns "local" for ui-tars', () => {
-      expect(pickRateLimitKey(makeConfig({ provider: 'ui-tars', baseUrl: 'http://localhost:8000/v1' }))).toBe('local');
+    it('returns "local" for any registry local server (Ollama)', () => {
+      expect(pickRateLimitKey(makeConfig({ provider: 'ollama', baseUrl: 'http://localhost:11434/v1' }))).toBe('local');
     });
 
     it('returns "local" for vllm', () => {
@@ -81,6 +81,7 @@ describe('rate-limiter', () => {
     it('returns the provider delay without a model config instance', () => {
       expect(getProviderDelayMs('openai')).toBe(PROVIDER_RATE_LIMIT_CONFIGS.openai.delayMs);
       expect(getProviderDelayMs('lmstudio')).toBe(PROVIDER_RATE_LIMIT_CONFIGS.local.delayMs);
+      expect(getProviderDelayMs('ollama')).toBe(PROVIDER_RATE_LIMIT_CONFIGS.local.delayMs);
     });
 
     it('returns free-tier delay for :free models', () => {

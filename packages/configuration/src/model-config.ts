@@ -13,20 +13,13 @@
  */
 
 import { getEnvValue } from './env-vars.js';
+import { type DiscoveryKind, type ProviderProtocol, getProviderSpec, normalizeBaseUrl } from './providers.js';
 
 /**
- * The set of supported AI providers.
+ * A provider id from the registry (`providers.ts`) or a user-defined one.
+ * `azure` is accepted for env-configured (CLI) use with the Azure client.
  */
-export type AIProvider =
-  | 'openai'
-  | 'openrouter'
-  | 'anthropic'
-  | 'azure'
-  | 'gemini'
-  | 'qwen'
-  | 'lmstudio'
-  | 'ui-tars'
-  | 'vllm';
+export type AIProvider = string;
 
 /**
  * The set of supported VL modes (controls bbox parsing).
@@ -55,6 +48,16 @@ export interface DPHModelConfig {
   readonly extraConfig?: Record<string, unknown>;
   /** Whether the model supports image input. */
   readonly supportsImages: boolean;
+  /** Wire protocol (defaults to OpenAI chat completions). */
+  readonly protocol?: ProviderProtocol | 'azure';
+  /** Local server (no key needed, longer budgets, thinking kept on). */
+  readonly isLocal?: boolean;
+  /** How to list models / read context length for this provider. */
+  readonly discovery?: DiscoveryKind;
+  /** Context window in tokens, when known. */
+  readonly contextTokens?: number;
+  /** Tool / function calling support, when known. */
+  readonly supportsTools?: boolean;
 }
 
 /**
@@ -96,10 +99,15 @@ export function resolveModelConfig(intent: DPHModelIntent = 'detection'): DPHMod
 
   const extraConfig = extraConfigRaw ? safeParseJSON(extraConfigRaw) : undefined;
 
+  // Registry data for the env-selected provider (CLI / Node use).
+  const spec = getProviderSpec(provider);
   return {
     provider,
+    protocol: provider === 'azure' ? 'azure' : spec?.protocol ?? 'openai',
+    isLocal: spec?.kind === 'local',
+    discovery: spec?.discovery,
     modelName: modelByIntent[intent],
-    baseUrl,
+    baseUrl: spec ? normalizeBaseUrl(spec, baseUrl || spec.baseUrl) : baseUrl,
     apiKey,
     vlMode,
     maxTokens: Number.isFinite(maxTokens) ? maxTokens : 2048,
@@ -109,72 +117,15 @@ export function resolveModelConfig(intent: DPHModelIntent = 'detection'): DPHMod
   };
 }
 
-/**
- * Provider-specific defaults (base URL, headers, etc.).
- *
- * Behaviorally equivalent: legacy provider-specific config in
- * `apps/chrome-extension/src/utils/aiConfig.ts`.
- */
-export const PROVIDER_DEFAULTS: Readonly<Record<AIProvider, {
-  baseUrl?: string;
-  headers?: Record<string, string>;
-  rateLimitDelayMs: number;
-  dangerouslyAllowBrowser: boolean;
-}>> = Object.freeze({
-  openai: {
-    baseUrl: 'https://api.openai.com/v1',
-    rateLimitDelayMs: 500,
-    dangerouslyAllowBrowser: true,
-  },
-  openrouter: {
-    baseUrl: 'https://openrouter.ai/api/v1',
-    headers: {
-      'HTTP-Referer': 'chrome-extension://dark-pattern-hunter',
-      'X-Title': 'Dark Pattern Hunter',
-    },
-    rateLimitDelayMs: 500, // 3000 for :free models — overridden in rate limiter
-    dangerouslyAllowBrowser: true,
-  },
-  anthropic: {
-    baseUrl: 'https://api.anthropic.com',
-    rateLimitDelayMs: 1000,
-    dangerouslyAllowBrowser: true,
-  },
-  azure: {
-    rateLimitDelayMs: 500,
-    dangerouslyAllowBrowser: true,
-  },
-  gemini: {
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
-    rateLimitDelayMs: 500,
-    dangerouslyAllowBrowser: true,
-  },
-  qwen: {
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    rateLimitDelayMs: 500,
-    dangerouslyAllowBrowser: true,
-  },
-  lmstudio: {
-    baseUrl: 'http://localhost:1234/v1',
-    rateLimitDelayMs: 300,
-    dangerouslyAllowBrowser: true,
-  },
-  'ui-tars': {
-    baseUrl: 'http://localhost:8000/v1',
-    rateLimitDelayMs: 300,
-    dangerouslyAllowBrowser: true,
-  },
-  vllm: {
-    baseUrl: 'http://localhost:8000/v1',
-    rateLimitDelayMs: 300,
-    dangerouslyAllowBrowser: true,
-  },
-});
-
 function safeParseJSON(s: string): Record<string, unknown> | undefined {
   try {
     return JSON.parse(s) as Record<string, unknown>;
   } catch {
     return undefined;
   }
+}
+
+/** Local server model? Uses the resolved flag, else the registry (env / test configs). */
+export function isLocalModel(model: Pick<DPHModelConfig, 'provider' | 'isLocal'>): boolean {
+  return model.isLocal ?? getProviderSpec(model.provider)?.kind === 'local';
 }

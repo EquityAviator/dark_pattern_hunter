@@ -54,6 +54,15 @@ the page-JS extension API / auth token, `constants.ts` (demo endpoints).
   for every Qwen request; Journey mode drops it for local servers (`keepThinking`) so small
   reasoning models keep thinking, with a per-step thinking-off fallback.
 
+- **page-agent `packages/extension/src/lib/providers.ts`:** provider catalog adapted into
+  `packages/configuration/src/providers.ts`. Its Demo endpoint was dropped. The catalog was
+  extended with Chinese and other vendors and with local servers, and each entry gained
+  discovery, rate-limit and setup data. Model listing was rewritten as
+  `packages/inference/src/discovery/`.
+- **agent/journey/llm-config.ts:** maps by `protocol` / `isLocalModel`, not by provider
+  name. The LM Studio-only `resolveContextTokens` was replaced by inference
+  `fetchContextTokens` plus `effectiveContextTokens`.
+
 New (not upstream): `packages/agent/src/journey/**`, `apps/chrome-extension/src/agent/JourneyRunner.ts`,
 `apps/chrome-extension/src/agent/journeyPostProcess.ts`, `apps/chrome-extension/src/extension/journey/**`.
 

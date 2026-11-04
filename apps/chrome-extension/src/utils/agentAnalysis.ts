@@ -30,7 +30,7 @@ import type {
 } from '@darkpatternhunter/domain';
 import type { AutoLabel, TemporalContext } from './datasetDB';
 import { enrichAutoLabel } from './datasetDB';
-import { getActiveModelConfig } from './aiConfig';
+import { getActiveModelConfig } from '@darkpatternhunter/configuration';
 import { isImageSupportError } from './autoLabeling';
 
 const debug = getDebug('agent-analysis');

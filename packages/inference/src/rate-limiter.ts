@@ -11,14 +11,14 @@
  * Improvements vs legacy:
  *   - No global mutable state (each `RateLimiter` instance is independent).
  *   - The provider delay is read from the model config's extraConfig.rateLimitDelayMs
- *     (set by `aiConfigToModelConfig()`), not from chrome.storage. This makes the
+ *     (set by the settings resolver `resolveActiveModel()`), not from chrome.storage. This makes the
  *     limiter testable and decouples it from chrome.storage.
  *   - Free-tier OpenRouter detection moved into the rate-limiter (the legacy code
  *     had it in aiConfig — now both can read it from the model config).
  */
 
 import type { DPHModelConfig, AIProvider } from '@darkpatternhunter/configuration';
-import { PROVIDER_DEFAULTS } from '@darkpatternhunter/configuration';
+import { isLocalModel } from '@darkpatternhunter/configuration';
 
 /**
  * Rate limiter configuration.
@@ -53,9 +53,8 @@ export interface RateLimitState {
  *
  * Behaviorally equivalent: legacy `PROVIDER_CONFIGS` in rateLimiter.ts.
  *
- * Note: the legacy code used 6000ms for openrouter_free; the configuration
- * package's PROVIDER_DEFAULTS uses 3000ms (a deliberate change documented in
- * ai-config.ts). We use 3000ms here to match the configuration package.
+ * Note: the legacy code used 6000ms for openrouter_free; the settings resolver
+ * uses 3000ms for free models and this table matches it.
  */
 export const PROVIDER_RATE_LIMIT_CONFIGS: Readonly<Record<string, RateLimiterConfig>> = Object.freeze({
   // OpenRouter free models — strict rate limits (10-20 req/min).
@@ -106,14 +105,14 @@ export const PROVIDER_RATE_LIMIT_CONFIGS: Readonly<Record<string, RateLimiterCon
  */
 export function pickRateLimitKey(modelConfig: DPHModelConfig): string {
   const provider = modelConfig.provider;
-  if (provider === 'lmstudio' || provider === 'ui-tars' || provider === 'vllm') {
+  if (isLocalModel(modelConfig)) {
     return 'local';
   }
   if (provider === 'openrouter') {
     const isFree = modelConfig.modelName.endsWith(':free');
     return isFree ? 'openrouter_free' : 'openrouter_paid';
   }
-  // Fall back to the provider name (openai, anthropic, azure, gemini, qwen).
+  // Provider-specific entry when there is one; otherwise the OpenAI defaults apply.
   return provider;
 }
 
@@ -128,7 +127,7 @@ export function resolveRateLimitConfig(modelConfig: DPHModelConfig): RateLimiter
   const base = PROVIDER_RATE_LIMIT_CONFIGS[key] ?? PROVIDER_RATE_LIMIT_CONFIGS.openai;
 
   // Allow extraConfig.rateLimitDelayMs to override the inter-request delay
-  // (set by aiConfigToModelConfig() based on provider).
+  // (set by resolveActiveModel() from the provider registry).
   const extra = (modelConfig.extraConfig ?? {}) as Record<string, unknown>;
   const overrideDelay = extra.rateLimitDelayMs as number | undefined;
   if (typeof overrideDelay === 'number' && overrideDelay > 0) {
@@ -350,7 +349,6 @@ export function getProviderDelayMs(provider: AIProvider, modelName?: string): nu
   const fakeConfig: DPHModelConfig = {
     provider,
     modelName: modelName ?? 'unknown',
-    baseUrl: PROVIDER_DEFAULTS[provider].baseUrl,
     apiKey: 'unused',
     maxTokens: 2048,
     temperature: 0.1,

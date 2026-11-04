@@ -4,8 +4,8 @@
  * Handles:
  *   - Native OpenAI API (provider='openai')
  *   - OpenAI-compatible endpoints: Qwen, Gemini (generativelanguage.googleapis.com),
- *     vLLM, and (via the openrouter-provider/azure-provider/lmstudio-provider/
- *     ui-tars-provider wrappers) OpenRouter, Azure, LM Studio, UI-TARS.
+ *     every OpenAI-compatible cloud and local server in the provider registry,
+ *     and (via the azure-provider wrapper) Azure.
  *
  * Behaviorally equivalent: legacy `createChatClient()` branch where
  * `useAnthropicSdk === false` and `useAzureOpenai === false` — i.e. the
@@ -115,18 +115,10 @@ export function buildOpenAIClientOptions(
   modelConfig: DPHModelConfig,
   defaultHeaders?: Record<string, string>,
 ): ClientOptions {
-  let baseURL = modelConfig.baseUrl;
-  // Defense in depth: local OpenAI-compatible servers (LM Studio / vLLM /
-  // UI-TARS) serve the chat API under `/v1`. If a bare host:port slips
-  // through, the request would hit `/chat/completions` and fail confusingly.
-  if (baseURL && ['lmstudio', 'ui-tars', 'vllm'].includes(modelConfig.provider)) {
-    const trimmed = baseURL.replace(/\/+$/, '');
-    if (!/\/v\d+$/.test(trimmed)) {
-      baseURL = `${trimmed}/v1`;
-    }
-  }
-  // Some local providers (UI-TARS, vLLM, LM Studio) don't need an API key.
-  // Pass a placeholder so the SDK doesn't throw.
+  // Normalised once by the settings resolver (`normalizeBaseUrl`): local
+  // servers already carry their `/v1`.
+  const baseURL = modelConfig.baseUrl;
+  // Local servers usually need no API key; the SDK refuses an empty one.
   const apiKey = modelConfig.apiKey || 'not-needed';
   const extraConfig = (modelConfig.extraConfig ?? {}) as Record<string, unknown>;
   const extraHeaders = (extraConfig.headers as Record<string, string> | undefined) ?? {};

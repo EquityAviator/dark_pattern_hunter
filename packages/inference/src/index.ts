@@ -62,3 +62,6 @@ export type {
 
 // Reasoning-preserving detection cascade (category batches before thinking off).
 export * from './thinking-cascade.js';
+
+// Model discovery (model lists, capabilities, local server detection).
+export * from './discovery/index.js';

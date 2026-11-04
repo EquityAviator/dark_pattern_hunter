@@ -10,7 +10,7 @@
  *   - if the server still reports an overflow, the request is re-sent once
  *     or twice with the page halved (`createOverflowRetryFetch`).
  */
-import type { DPHModelConfig } from '@darkpatternhunter/configuration'
+import { type DPHModelConfig, isLocalModel } from '@darkpatternhunter/configuration'
 
 import { isContextOverflow } from '../llms/chatCompletion'
 
@@ -131,43 +131,16 @@ export function trimPageContent(content: string, maxChars: number): string {
 	return kept.join('\n') + note
 }
 
-const LOCAL_PROVIDERS = new Set(['lmstudio', 'ui-tars', 'vllm'])
+/** Assumed window of a local server that reports none (LM Studio's common default). */
+const UNKNOWN_LOCAL_CONTEXT = 8192
 
 /**
- * Context window of the configured model, in tokens.
- * LM Studio reports the loaded context on `/api/v0/models`; vLLM reports
- * `max_model_len` on `/v1/models`. Cloud models default to 128K.
+ * Context window to plan with: what the server reports now (model discovery,
+ * `fetchContextTokens` in @darkpatternhunter/inference), else the cached
+ * value from Settings, else a safe default.
  */
-export async function resolveContextTokens(
-	model: DPHModelConfig,
-	fetchImpl: typeof fetch = fetch
-): Promise<number> {
-	if (!LOCAL_PROVIDERS.has(model.provider)) return DEFAULT_CLOUD_CONTEXT
-	const root = (model.baseUrl || '').replace(/\/+$/, '').replace(/\/v\d+$/, '')
-	const tryJson = async (url: string): Promise<any> => {
-		try {
-			const res = await fetchImpl(url, { signal: AbortSignal.timeout(3000) })
-			return res.ok ? await res.json() : undefined
-		} catch {
-			return undefined
-		}
-	}
-	const pick = (list: any[]): any =>
-		list.find((m) => m?.id === model.modelName) ?? list.find((m) => m?.state === 'loaded') ?? list[0]
-
-	const lm = await tryJson(`${root}/api/v0/models`)
-	if (Array.isArray(lm?.data) && lm.data.length) {
-		const m = pick(lm.data)
-		const ctx = Number(m?.loaded_context_length ?? m?.max_context_length)
-		if (ctx > 0) return ctx
-	}
-	const oai = await tryJson(`${root}/v1/models`)
-	if (Array.isArray(oai?.data) && oai.data.length) {
-		const ctx = Number(pick(oai.data)?.max_model_len)
-		if (ctx > 0) return ctx
-	}
-	// Unknown local server: assume LM Studio's common default.
-	return 8192
+export function effectiveContextTokens(model: DPHModelConfig, discovered?: number): number {
+	return discovered ?? model.contextTokens ?? (isLocalModel(model) ? UNKNOWN_LOCAL_CONTEXT : DEFAULT_CLOUD_CONTEXT)
 }
 
 const BROWSER_STATE = /(<browser_state>\n)([\s\S]*?)(\n<\/browser_state>)/

@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SUPABASE_SESSION_STORAGE_KEY } from '../../lib/authConstants';
 import { getUserRole, restoreSession, type AppRole } from '../../lib/auth';
 import { getSupabaseAuthStorageKey } from '../../lib/supabaseClient';
-import { getAIConfig, type AIConfig } from '../../utils/aiConfig';
+import { type AISettings, assessAISettings, loadAISettings } from '@darkpatternhunter/configuration';
 import DatasetCollection from '../dataset-collection';
 import LiveGuard from '../live-guard';
 import { Settings } from '../settings';
@@ -49,21 +49,17 @@ const popupThemeConfig = () => ({
   },
 });
 
-function modelLabel(config: AIConfig | null): string {
-  if (!config) return 'AI: not configured';
-  if (config.provider === 'local') {
-    return `AI: LM Studio · ${config.selectedModel ?? 'no model'}`;
-  }
-  if (config.provider === 'openrouter') {
-    return `AI: OpenRouter · ${config.openrouterModel ?? 'default'}`;
-  }
-  return config.openaiApiKey ? 'AI: OpenAI · gpt-4o' : 'AI: no API key';
+function modelLabel(settings: AISettings | null): string {
+  if (!settings) return 'AI: not configured';
+  const a = assessAISettings(settings);
+  if (!a.configured || !a.spec || !settings.active) return `AI: ${a.reason ?? 'not configured'}`;
+  return `AI: ${a.spec.name} · ${settings.active.modelId}`;
 }
 
 export function PlaygroundPopup() {
   const roleSyncInFlight = useRef(false);
   const [role, setRole] = useState<AppRole>('guest');
-  const [aiConfig, setAiConfig] = useState<AIConfig | null>(null);
+  const [aiConfig, setAiConfig] = useState<AISettings | null>(null);
   const [currentMode, setCurrentMode] = useState<PopupMode>(() => {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw === 'playground' || raw === 'bridge' || raw === 'recorder') {
@@ -76,7 +72,7 @@ export function PlaygroundPopup() {
   useEffect(() => {
     let cancelled = false;
     const load = () => {
-      void getAIConfig().then((c) => {
+      void loadAISettings().then((c) => {
         if (!cancelled) setAiConfig(c);
       });
     };
@@ -238,7 +234,7 @@ export function PlaygroundPopup() {
             </span>
           </div>
           <div className="nav-right">
-            <Tag color={aiConfig ? 'blue' : 'orange'}>{modelLabel(aiConfig)}</Tag>
+            <Tag color={aiConfig && assessAISettings(aiConfig).configured ? 'blue' : 'orange'}>{modelLabel(aiConfig)}</Tag>
           </div>
         </div>
 

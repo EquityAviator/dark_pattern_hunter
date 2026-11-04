@@ -18,7 +18,7 @@ import { createInferenceService } from '@darkpatternhunter/inference';
 import type { ValidatedDetection } from '@darkpatternhunter/inference';
 import { TAXONOMY_ENTRIES } from '@darkpatternhunter/domain';
 import type { AutoLabel } from './datasetDB';
-import { getActiveModelConfig } from './aiConfig';
+import { getActiveModelConfig } from '@darkpatternhunter/configuration';
 import { getImageDimensions } from './coordinateUtils';
 
 const debug = getDebug('auto-labeling');

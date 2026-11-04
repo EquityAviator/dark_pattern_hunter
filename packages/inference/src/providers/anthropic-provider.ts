@@ -111,6 +111,9 @@ export function createAnthropicProvider(modelConfig: DPHModelConfig): InferenceP
   }
   const client = new Anthropic({
     apiKey,
+    // Registry base URLs end in /v1; the SDK adds /v1/messages itself.
+    // Custom Anthropic-compatible gateways come through here too.
+    ...(modelConfig.baseUrl ? { baseURL: modelConfig.baseUrl.replace(/\/v1\/?$/, '') } : {}),
     dangerouslyAllowBrowser: true,
   });
 

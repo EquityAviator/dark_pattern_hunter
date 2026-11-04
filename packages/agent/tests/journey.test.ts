@@ -199,14 +199,18 @@ describe('toAgentLLMConfig', () => {
 		expect(c).toMatchObject({ protocol: 'openai-chat-completions', baseURL: 'https://api.openai.com/v1', model: 'gpt-4o-mini', apiKey: 'k' })
 	})
 
-	it('adds /v1 for local servers and disables named tool choice', () => {
-		const c = toAgentLLMConfig({ ...base, provider: 'lmstudio', modelName: 'qwen2.5-7b-instruct', baseUrl: 'http://localhost:1234' })
-		expect(c).toMatchObject({ baseURL: 'http://localhost:1234/v1', disableNamedToolChoice: true })
+	it('local servers (any registry one, or flagged custom) disable named tool choice', () => {
+		const ollama = toAgentLLMConfig({ ...base, provider: 'ollama', modelName: 'qwen3.5:9b', baseUrl: 'http://localhost:11434/v1' })
+		expect(ollama).toMatchObject({ baseURL: 'http://localhost:11434/v1', disableNamedToolChoice: true })
+		const custom = toAgentLLMConfig({ ...base, provider: 'my-box', isLocal: true, modelName: 'm', baseUrl: 'http://10.0.0.5:9000/v1' })
+		expect(custom.disableNamedToolChoice).toBe(true)
 	})
 
-	it('maps Anthropic to the messages protocol under /v1', () => {
-		const c = toAgentLLMConfig({ ...base, provider: 'anthropic', modelName: 'claude-haiku', baseUrl: 'https://api.anthropic.com', apiKey: 'k' })
+	it('maps the Anthropic protocol (built-in or custom gateway) to messages', () => {
+		const c = toAgentLLMConfig({ ...base, provider: 'anthropic', protocol: 'anthropic', modelName: 'claude-haiku', baseUrl: 'https://api.anthropic.com/v1', apiKey: 'k' })
 		expect(c).toMatchObject({ protocol: 'anthropic-messages', baseURL: 'https://api.anthropic.com/v1' })
+		const gw = toAgentLLMConfig({ ...base, provider: 'acme', protocol: 'anthropic', modelName: 'claude-x', baseUrl: 'https://gw.acme.test/v1', apiKey: 'k' })
+		expect(gw.protocol).toBe('anthropic-messages')
 	})
 })
 

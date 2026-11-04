@@ -1,256 +1,111 @@
 /**
- * Global AI Configuration Hook
- * Provides centralized AI configuration state and ready state for all modules
- * Reads directly from chrome.storage.local and provides reactive updates
+ * AI readiness for every panel.
+ *
+ * One check (`assessAISettings` from @darkpatternhunter/configuration) says
+ * whether the settings are complete; for local servers a probe (model
+ * discovery) adds whether the server answers. Re-evaluated whenever the AI
+ * settings change in chrome.storage.
  */
 
-import { getDebug } from '@darkpatternhunter/configuration';
-import { useCallback, useEffect, useState } from 'react';
 import {
-  type AIConfig,
-  type AIProvider,
-  getAIConfig,
-  isLocalServerReachable,
-  saveAIConfig,
-} from '../utils/aiConfig';
+  AI_SETTINGS_KEY,
+  type AISettings,
+  assessAISettings,
+  getProviderSpec,
+  loadAISettings,
+  providerBaseUrl,
+} from '@darkpatternhunter/configuration';
+import { probeProvider } from '@darkpatternhunter/inference';
+import { useCallback, useEffect, useState } from 'react';
 
-const debug = getDebug('use-global-ai-config');
-
-/**
- * Ready state for AI configuration
- */
 export interface AIReadyState {
   isReady: boolean;
-  provider: AIProvider | null;
-  hasApiKey: boolean;
-  hasLocalModel: boolean;
-  isLocalServerReachable: boolean;
   errorMessage: string | null;
+  /** e.g. "Ollama · qwen3.5:9b" */
+  label: string | null;
+  isLocal: boolean;
+  /** Local server answered (always true for cloud providers). */
+  isLocalServerReachable: boolean;
+  /** False only when the model is known to be text-only. */
+  canSeeImages: boolean;
+  /** False only when the model is known to lack tool calling (Journey mode). */
+  canUseTools: boolean;
 }
 
-/**
- * Global AI configuration hook
- * Provides centralized AI configuration and ready state for all modules
- *
- * @returns Object containing config, ready state, and update functions
- */
+const NOT_READY: AIReadyState = {
+  isReady: false,
+  errorMessage: null,
+  label: null,
+  isLocal: false,
+  isLocalServerReachable: false,
+  canSeeImages: false,
+  canUseTools: false,
+};
+
+export async function evaluateAIReadiness(settings?: AISettings): Promise<AIReadyState> {
+  const s = settings ?? (await loadAISettings());
+  const a = assessAISettings(s);
+  const label = a.spec && s.active ? `${a.spec.name} · ${s.active.modelId}` : null;
+  if (!a.configured || !a.spec) return { ...NOT_READY, errorMessage: a.reason, label };
+  const isLocal = a.spec.kind === 'local';
+  let reachable = true;
+  let errorMessage: string | null = null;
+  if (isLocal) {
+    const probe = await probeProvider(
+      { spec: a.spec, baseUrl: providerBaseUrl(s, a.spec), apiKey: s.providers[a.spec.id]?.apiKey },
+      { timeoutMs: 2500 },
+    );
+    reachable = probe.ok;
+    if (!probe.ok) errorMessage = probe.error?.message ?? `${a.spec.name} is not reachable`;
+  }
+  return {
+    isReady: reachable,
+    errorMessage,
+    label,
+    isLocal,
+    isLocalServerReachable: reachable,
+    canSeeImages: a.canSeeImages,
+    canUseTools: a.canUseTools,
+  };
+}
+
+/** Readiness plus the settings it was computed from. */
 export function useGlobalAIConfig() {
-  const [config, setConfig] = useState<AIConfig | null>(null);
-  const [readyState, setReadyState] = useState<AIReadyState>({
-    isReady: false,
-    provider: null,
-    hasApiKey: false,
-    hasLocalModel: false,
-    isLocalServerReachable: false,
-    errorMessage: null,
-  });
+  const [settings, setSettings] = useState<AISettings | null>(null);
+  const [readyState, setReadyState] = useState<AIReadyState>(NOT_READY);
   const [isLoading, setIsLoading] = useState(true);
 
-  /**
-   * Load configuration from chrome.storage.local
-   */
-  const loadConfig = useCallback(async () => {
+  const refreshConfig = useCallback(async () => {
     try {
-      setIsLoading(true);
-      const loadedConfig = await getAIConfig();
-      setConfig(loadedConfig);
-
-      // Determine ready state
-      const newReadyState: AIReadyState = {
-        isReady: false,
-        provider: loadedConfig.provider,
-        hasApiKey: !!loadedConfig.openaiApiKey,
-        hasLocalModel: !!loadedConfig.selectedModel,
-        isLocalServerReachable: false,
-        errorMessage: null,
-      };
-
-      // Check if OpenAI is configured
-      if (loadedConfig.provider === 'openai') {
-        if (!loadedConfig.openaiApiKey) {
-          newReadyState.errorMessage = 'OpenAI API key not configured';
-        } else {
-          newReadyState.isReady = true;
-        }
-      }
-      // Check if OpenRouter is configured
-      else if (loadedConfig.provider === 'openrouter') {
-        if (!loadedConfig.openrouterApiKey) {
-          newReadyState.errorMessage = 'OpenRouter API key not configured';
-        } else {
-          newReadyState.isReady = true;
-        }
-      }
-      // Check if Local AI is configured
-      else if (loadedConfig.provider === 'local') {
-        if (!loadedConfig.localAiEnabled) {
-          newReadyState.errorMessage = 'Local AI is not enabled';
-        } else if (!loadedConfig.selectedModel) {
-          newReadyState.errorMessage = 'No model selected';
-        } else {
-          // Check if local server is reachable
-          const isReachable = await isLocalServerReachable();
-          newReadyState.isLocalServerReachable = isReachable;
-          if (!isReachable) {
-            newReadyState.errorMessage = 'Local AI server not reachable';
-          } else {
-            newReadyState.isReady = true;
-          }
-        }
-      }
-
-      setReadyState(newReadyState);
-      debug('Loaded AI config:', loadedConfig);
-      debug('Ready state:', newReadyState);
+      const s = await loadAISettings();
+      setSettings(s);
+      setReadyState(await evaluateAIReadiness(s));
     } catch (error) {
-      console.error('Failed to load AI config:', error);
-      setReadyState({
-        isReady: false,
-        provider: null,
-        hasApiKey: false,
-        hasLocalModel: false,
-        isLocalServerReachable: false,
-        errorMessage: 'Failed to load AI configuration',
-      });
+      setReadyState({ ...NOT_READY, errorMessage: `Failed to load AI settings: ${String(error)}` });
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  /**
-   * Update configuration
-   */
-  const updateConfig = useCallback(
-    async (updates: Partial<AIConfig>) => {
-      try {
-        await saveAIConfig(updates);
-        // Reload config after update
-        await loadConfig();
-      } catch (error) {
-        console.error('Failed to update AI config:', error);
-      }
-    },
-    [loadConfig],
-  );
-
-  /**
-   * Refresh configuration (reload from storage)
-   */
-  const refreshConfig = useCallback(async () => {
-    await loadConfig();
-  }, [loadConfig]);
-
-  // Load config on mount
   useEffect(() => {
-    loadConfig();
-  }, [loadConfig]);
-
-  // Listen for storage changes to reactively update
-  useEffect(() => {
-    const handleStorageChange = (
-      changes: { [key: string]: chrome.storage.StorageChange },
-      areaName: string,
-    ) => {
-      if (areaName === 'local') {
-        debug('Storage changed, reloading config:', changes);
-        loadConfig();
-      }
+    void refreshConfig();
+    const onChange = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && AI_SETTINGS_KEY in changes) void refreshConfig();
     };
+    chrome.storage.onChanged.addListener(onChange);
+    return () => chrome.storage.onChanged.removeListener(onChange);
+  }, [refreshConfig]);
 
-    chrome.storage.onChanged.addListener(handleStorageChange);
-
-    return () => {
-      chrome.storage.onChanged.removeListener(handleStorageChange);
-    };
-  }, [loadConfig]);
-
-  return {
-    config,
-    readyState,
-    isLoading,
-    updateConfig,
-    refreshConfig,
-  };
+  return { settings, readyState, isLoading, refreshConfig };
 }
 
-/**
- * Hook to get just the ready state (lighter weight)
- */
+/** Just the ready state. */
 export function useAIReadyState(): AIReadyState {
-  const [readyState, setReadyState] = useState<AIReadyState>({
-    isReady: false,
-    provider: null,
-    hasApiKey: false,
-    hasLocalModel: false,
-    isLocalServerReachable: false,
-    errorMessage: null,
-  });
+  return useGlobalAIConfig().readyState;
+}
 
-  const checkReadyState = useCallback(async () => {
-    try {
-      const loadedConfig = await getAIConfig();
-
-      const newReadyState: AIReadyState = {
-        isReady: false,
-        provider: loadedConfig.provider,
-        hasApiKey: !!loadedConfig.openaiApiKey,
-        hasLocalModel: !!loadedConfig.selectedModel,
-        isLocalServerReachable: false,
-        errorMessage: null,
-      };
-
-      if (loadedConfig.provider === 'openai') {
-        if (!loadedConfig.openaiApiKey) {
-          newReadyState.errorMessage = 'OpenAI API key not configured';
-        } else {
-          newReadyState.isReady = true;
-        }
-      } else if (loadedConfig.provider === 'openrouter') {
-        if (!loadedConfig.openrouterApiKey) {
-          newReadyState.errorMessage = 'OpenRouter API key not configured';
-        } else {
-          newReadyState.isReady = true;
-        }
-      } else if (loadedConfig.provider === 'local') {
-        if (!loadedConfig.localAiEnabled) {
-          newReadyState.errorMessage = 'Local AI is not enabled';
-        } else if (!loadedConfig.selectedModel) {
-          newReadyState.errorMessage = 'No model selected';
-        } else {
-          const isReachable = await isLocalServerReachable();
-          newReadyState.isLocalServerReachable = isReachable;
-          if (!isReachable) {
-            newReadyState.errorMessage = 'Local AI server not reachable';
-          } else {
-            newReadyState.isReady = true;
-          }
-        }
-      }
-
-      setReadyState(newReadyState);
-    } catch (error) {
-      console.error('Failed to check AI ready state:', error);
-    }
-  }, []);
-
-  useEffect(() => {
-    checkReadyState();
-
-    const handleStorageChange = (
-      changes: { [key: string]: chrome.storage.StorageChange },
-      areaName: string,
-    ) => {
-      if (areaName === 'local') {
-        checkReadyState();
-      }
-    };
-
-    chrome.storage.onChanged.addListener(handleStorageChange);
-
-    return () => {
-      chrome.storage.onChanged.removeListener(handleStorageChange);
-    };
-  }, [checkReadyState]);
-
-  return readyState;
+/** Display name of the active provider (for labels outside Settings). */
+export function activeProviderName(s: AISettings | null): string | null {
+  if (!s?.active) return null;
+  return getProviderSpec(s.active.providerId, s.customProviders)?.name ?? s.active.providerId;
 }
