@@ -46,7 +46,27 @@ export type DetectionPromptVariant =
   | 'dom-only'
   | 'dataset'
   | 'live-guard'
-  | 'verification';
+  | 'verification'
+  | 'journey';
+
+/**
+ * Where a journey capture sits in its flow, and what the journey's
+ * instruments measured (Phase 4 `journey` prompt variant).
+ */
+export interface JourneyPromptContext {
+  /** Script title, e.g. "J1 · Purchase funnel". */
+  readonly flow: string;
+  /** Funnel stage of this page, e.g. "checkout". */
+  readonly stage: string;
+  readonly stepNumber: number;
+  readonly stepCount: number;
+  /**
+   * Measured facts, one per line (price ledger, ticked defaults, popups,
+   * timers, sign-in gate). They quote page text, so they are wrapped as
+   * untrusted content.
+   */
+  readonly facts: readonly string[];
+}
 
 /**
  * Input to a single detection inference call.
@@ -86,6 +106,8 @@ export interface DetectionRequest {
   readonly temporalEvidence?: TemporalEvidence;
   /** Optional RAG context (prior page states, prior patterns, prior prices). */
   readonly ragContext?: RAGEvidence;
+  /** Flow position and measured facts for the `journey` variant. */
+  readonly journeyContext?: JourneyPromptContext;
   /** Optional supporting evidence from previous phases (DOM, interaction, visual). */
   readonly supportingEvidence?: readonly AnyEvidence[];
   /**

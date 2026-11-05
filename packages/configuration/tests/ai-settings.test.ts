@@ -10,6 +10,7 @@ import {
   withModelOverride,
   withProvider,
   withoutCustomProvider,
+  withRoleModel,
 } from '../src/ai-settings.js';
 import {
   PROVIDERS,
@@ -192,5 +193,24 @@ describe('migration from earlier storage layouts', () => {
     const s = migrateLegacyItems({ 'dph-ai-provider': 'ui-tars', 'dph-ai-model-name': 'ui-tars-1.5-7b' })!;
     expect(s.active?.providerId).toBe('vllm');
     expect(migrateLegacyItems({})).toBeNull();
+  });
+});
+
+describe('role models (Journey navigator)', () => {
+  it('a navigator model is used for that role only, and can be cleared', () => {
+    let s = withActiveModel(EMPTY_AI_SETTINGS, 'lmstudio', 'qwen2.5-vl-7b');
+    s = withProvider(s, 'lmstudio', { models: [{ id: 'qwen2.5-vl-7b', vision: true, tools: false, source: 'api' }] });
+    expect(assessAISettings(s, 'navigator').canUseTools).toBe(false);
+
+    s = withRoleModel(s, 'navigator', { providerId: 'openai', modelId: 'gpt-4o-mini' });
+    s = withProvider(s, 'openai', { apiKey: 'sk-test' });
+    expect(resolveActiveModel(s, 'navigator')?.modelName).toBe('gpt-4o-mini');
+    expect(resolveActiveModel(s, 'detection')?.modelName).toBe('qwen2.5-vl-7b');
+    expect(assessAISettings(s, 'navigator').canUseTools).toBe(true);
+    expect(s.providers.openai?.lastModel).toBe('gpt-4o-mini');
+
+    s = withRoleModel(s, 'navigator', undefined);
+    expect(s.roles).toBeUndefined();
+    expect(resolveActiveModel(s, 'navigator')?.modelName).toBe('qwen2.5-vl-7b');
   });
 });

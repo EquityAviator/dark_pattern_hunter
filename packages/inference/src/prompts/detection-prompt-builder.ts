@@ -21,7 +21,7 @@ import {
 import {
   DETECTION_PROMPT_URDU,
 } from './detection-prompt-urdu.js';
-import { buildViewportDetectionPrompt } from './viewport-detection-prompt.js';
+import { buildJourneyDetectionPrompt, buildViewportDetectionPrompt } from './viewport-detection-prompt.js';
 import {
   DOM_ONLY_SYSTEM_PROMPT,
   buildDOMOnlyUserPrompt,
@@ -70,6 +70,8 @@ export class DetectionPromptBuilder implements PromptBuilder {
         return this.buildLiveGuardMessages(ctx);
       case 'verification':
         return this.buildVerificationMessages(ctx);
+      case 'journey':
+        return this.buildJourneyMessages(ctx);
       default:
         throw new Error(`Unknown prompt variant: ${this.variant as string}`);
     }
@@ -97,6 +99,42 @@ ${domExcerpt ? `DOM Structure (excerpt):\n${wrapUntrustedContent(truncatedDom)}`
 Detect dark patterns FULLY VISIBLE in this screenshot only.
 Provide precise bounding boxes with confidence scores.
 If unsure, return fewer patterns rather than guessing.`;
+
+    return [
+      { role: 'system', content: system },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: userText },
+          { type: 'image_url', image_url: { url: ctx.untrusted.screenshot ?? '' } },
+        ],
+      },
+    ];
+  }
+
+  /**
+   * Journey variant (Phase 4) — a journey capture with its flow position and
+   * the instruments' measured facts. Same output schema and bbox rules as
+   * the viewport variant; the facts are page-derived, so they are wrapped.
+   */
+  private buildJourneyMessages(ctx: PromptContext): readonly ProviderMessage[] {
+    const labels = ctx.trusted.taxonomy?.length ? ctx.trusted.taxonomy.map((e) => e.label) : undefined;
+    const system = buildJourneyDetectionPrompt(labels);
+    const j = ctx.trusted.journey;
+    const facts = ctx.untrusted.journeyFacts ?? [];
+    const domExcerpt = (ctx.untrusted.sanitizedDom ?? ctx.untrusted.domHtml ?? '').substring(0, 2000);
+    const where = j
+      ? `JOURNEY PAGE — step ${j.stepNumber} of ${j.stepCount}, stage: ${j.stage} (${j.flow}).`
+      : 'JOURNEY PAGE.';
+    const userText = `${where}
+
+MEASURED FACTS:
+${facts.length ? wrapUntrustedContent(facts.map((f) => `- ${f}`).join('\n')) : '(none for this page)'}
+
+${domExcerpt ? `Page text (excerpt):\n${wrapUntrustedContent(domExcerpt)}` : 'Page text not available.'}
+
+Detect dark patterns FULLY VISIBLE in this screenshot. Use the facts to interpret, box only what is visible here.
+Provide precise bounding boxes with confidence scores. If unsure, return fewer patterns rather than guessing.`;
 
     return [
       { role: 'system', content: system },

@@ -2,12 +2,12 @@
  * @darkpatternhunter/inference — detection that keeps reasoning on.
  *
  * Small local reasoning models (Qwen3 / Qwen3.5 on a 6K–8K context) can run
- * out of room while thinking about all 18 categories at once. Turning
+ * out of room while thinking about all 19 categories at once. Turning
  * thinking off avoids that but costs accuracy, so this cascade shrinks the
  * question instead:
  *
  *   1. full taxonomy, thinking on
- *   2. if the answer was all reasoning: three category batches (6 each),
+ *   2. if the answer was all reasoning: three category batches (6–7 each),
  *      thinking on — each needs a fraction of the reasoning
  *   3. only a batch that still runs out is retried with thinking off
  *
@@ -27,7 +27,7 @@ export const CATEGORY_BATCHES: readonly (readonly string[])[] = [
   // Pressure and emotion
   ['Nagging', 'Scarcity & Popularity', 'FOMO / Urgency', 'Confirmshaming', 'Gamification Pressure', 'Hard To Close'],
   // Price and purchase
-  ['Reference Pricing', 'Bundling', 'Sneaking', 'Hidden Information', 'Subscription Trap', 'Disguised Ads'],
+  ['Reference Pricing', 'Bundling', 'Sneaking', 'Hidden Information', 'Subscription Trap', 'Disguised Ads', 'Preselection'],
   // Interface and flow
   [
     'False Hierarchy',
@@ -35,7 +35,7 @@ export const CATEGORY_BATCHES: readonly (readonly string[])[] = [
     'Misdirection',
     'Obstruction',
     'Roach Motel',
-    'Forced Registration',
+    'Forced Action',
   ],
 ];
 

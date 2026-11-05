@@ -155,7 +155,8 @@ Dataset precision > recall.
 EDGE CASE RULES
 
 - Countdown timer exists but no urgency language → still FOMO / Urgency if visually time-bound
-- Prechecked checkbox found in DOM → label Bundling (only if visible in screenshot)
+- Prechecked checkbox / preselected option found in DOM → label Preselection (only if visible in screenshot)
+- Sign-in / app-install / phone-number wall blocking the page → Forced Action
 - Large CTA dominates + small gray decline → False Hierarchy
 - Crossed-out price without credible reference → Reference Pricing
 - Modal appears immediately blocking page → Nagging or Hard To Close (depending on dismiss friction)
@@ -203,4 +204,33 @@ If no patterns detected, return:
  */
 export function buildViewportDetectionPrompt(labels: readonly string[] = DARK_PATTERN_TAXONOMY): string {
   return VIEWPORT_DETECTION_PROMPT_BODY.replace('{TAXONOMY}', labels.join('\n'));
+}
+
+/**
+ * Journey section that replaces CONTEXT ISOLATION in the `journey` variant.
+ * Kept short: journey captures often go to 6K–8K-context local models.
+ */
+export const JOURNEY_CONTEXT_SECTION = `JOURNEY CONTEXT (READ FIRST)
+
+This screenshot is ONE PAGE of a multi-page flow (shopping, sign-up, cancellation) walked by an automated auditor.
+You also get the page's stage in the flow and MEASURED FACTS: things the auditor read from the page code and from
+earlier pages (prices at each step, boxes ticked by default, popups and their close buttons, timers, sign-in walls).
+
+How to use the facts:
+- They are measurements, more reliable than how the screenshot looks (a checkbox that looks empty but is listed as
+  ticked IS ticked; a fee listed as first shown at this step was NOT on earlier pages).
+- They only help you interpret this page. Label a pattern ONLY when its evidence is FULLY VISIBLE in THIS screenshot,
+  and box it here. Never label a fact about another page, and never label an element cut off at the edge.
+- A ticked add-on / insurance / donation / consent box → Preselection. A fee first shown at this step → Hidden
+  Information (fee line) or Sneaking (total rose without the user adding anything). A sign-in wall with no guest
+  option → Forced Action.
+- No facts listed does NOT mean no patterns: still check the page as usual.`;
+
+/** System prompt for the `journey` variant: the viewport prompt with journey context instead of isolation. */
+export function buildJourneyDetectionPrompt(labels: readonly string[] = DARK_PATTERN_TAXONOMY): string {
+  const body = buildViewportDetectionPrompt(labels);
+  const start = body.indexOf('CONTEXT ISOLATION');
+  const end = body.indexOf('You perform evidence-based');
+  if (start < 0 || end < 0) return `${JOURNEY_CONTEXT_SECTION}\n\n${body}`;
+  return `${body.slice(0, start)}${JOURNEY_CONTEXT_SECTION}\n\n${body.slice(end)}`;
 }

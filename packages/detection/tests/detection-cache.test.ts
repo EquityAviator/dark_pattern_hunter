@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { DetectionCache, buildCacheKey } from '../src/cache/detection-cache.js';
 import type { DarkPatternDetection } from '@darkpatternhunter/domain';
-import { asDarkPatternCategory, asDetectionConfidence } from '@darkpatternhunter/domain';
+import { TAXONOMY_VERSION, asDarkPatternCategory, asDetectionConfidence } from '@darkpatternhunter/domain';
 
 function makeDetection(category: string, confidence: number): DarkPatternDetection {
   return {
@@ -37,7 +37,7 @@ describe('DetectionCache', () => {
     const entry = {
       screenshotHash: 'hash1',
       promptVersion: '1.0',
-      taxonomyVersion: '1.0.0',
+      taxonomyVersion: TAXONOMY_VERSION,
       modelName: 'gpt-4o',
       detections: [makeDetection('Nagging', 0.9)],
       cachedAt: new Date().toISOString(),
@@ -54,7 +54,7 @@ describe('DetectionCache', () => {
     cache.set({
       screenshotHash: 'hash1',
       promptVersion: '1.0',
-      taxonomyVersion: '1.0.0',
+      taxonomyVersion: TAXONOMY_VERSION,
       modelName: 'gpt-4o',
       detections: [makeDetection('Nagging', 0.9)],
       cachedAt: new Date().toISOString(),
@@ -62,7 +62,7 @@ describe('DetectionCache', () => {
     cache.set({
       screenshotHash: 'hash1',
       promptVersion: '1.0',
-      taxonomyVersion: '1.0.0',
+      taxonomyVersion: TAXONOMY_VERSION,
       modelName: 'claude-3',
       detections: [makeDetection('FOMO / Urgency', 0.8)],
       cachedAt: new Date().toISOString(),
@@ -79,7 +79,7 @@ describe('DetectionCache', () => {
       cache.set({
         screenshotHash: `hash${i}`,
         promptVersion: '1.0',
-        taxonomyVersion: '1.0.0',
+        taxonomyVersion: TAXONOMY_VERSION,
         modelName: 'gpt-4o',
         detections: [],
         cachedAt: new Date().toISOString(),
@@ -99,7 +99,7 @@ describe('DetectionCache', () => {
     cache.set({
       screenshotHash: 'hash1',
       promptVersion: '1.0',
-      taxonomyVersion: '1.0.0',
+      taxonomyVersion: TAXONOMY_VERSION,
       modelName: 'gpt-4o',
       detections: [],
       cachedAt: new Date().toISOString(),

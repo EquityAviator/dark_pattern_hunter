@@ -14,6 +14,8 @@ export { DETECTION_PROMPT_URDU } from './detection-prompt-urdu.js';
 export {
   VIEWPORT_DETECTION_PROMPT_BODY,
   buildViewportDetectionPrompt,
+  buildJourneyDetectionPrompt,
+  JOURNEY_CONTEXT_SECTION,
 } from './viewport-detection-prompt.js';
 export {
   DOM_ONLY_SYSTEM_PROMPT,

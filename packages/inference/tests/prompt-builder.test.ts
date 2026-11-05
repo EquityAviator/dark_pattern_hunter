@@ -309,3 +309,41 @@ describe('prompt-builder — prompt construction', () => {
     });
   });
 });
+
+describe('journey variant (Phase 4)', () => {
+  const ctx = buildPromptContext({
+    trusted: {
+      taxonomy: TAXONOMY_ENTRIES,
+      language: 'english',
+      viewportIndex: 0,
+      journey: { flow: 'J1 · Purchase funnel', stage: 'checkout', stepNumber: 5, stepCount: 7 },
+    },
+    untrusted: {
+      screenshot: SAMPLE_SCREENSHOT,
+      sanitizedDom: 'Order Summary Delivery Fee Rs. 210',
+      journeyFacts: ['Ticked by default on this page: "Add device protection"', 'Fee first shown here: Delivery Fee Rs. 210'],
+    },
+  });
+  const messages = buildDetectionMessages('journey', ctx);
+  const system = messages[0].content as string;
+  const user = (messages[1].content as { type: string; text?: string }[])[0].text!;
+
+  it('swaps context isolation for journey context and keeps the schema and taxonomy', () => {
+    expect(system).toContain('JOURNEY CONTEXT');
+    expect(system).not.toContain('CONTEXT ISOLATION');
+    expect(system).toContain('BOUNDING BOX RULES');
+    expect(system).toContain('Preselection');
+    expect(system).toContain('Forced Action');
+  });
+
+  it('states the flow position and wraps the measured facts as untrusted', () => {
+    expect(user).toContain('step 5 of 7, stage: checkout (J1 · Purchase funnel)');
+    expect(user).toMatch(/<untrusted_content>\n- Ticked by default on this page/);
+    expect(user).toContain('Delivery Fee Rs. 210');
+  });
+
+  it('says so when a page has no facts', () => {
+    const bare = buildDetectionMessages('journey', buildPromptContext({ trusted: ctx.trusted, untrusted: { screenshot: SAMPLE_SCREENSHOT } }));
+    expect((bare[1].content as { text?: string }[])[0].text).toContain('(none for this page)');
+  });
+});

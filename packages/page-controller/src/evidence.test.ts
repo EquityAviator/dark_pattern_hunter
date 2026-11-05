@@ -25,6 +25,29 @@ describe('evidence snapshot', () => {
 		expect(snap.visibleText).toContain('Subtotal Rs 1,299')
 	})
 
+	it('records visible text blocks with page rects (tightest element, hidden and script text skipped)', () => {
+		document.body.innerHTML = `
+			<div class="card"><span class="stock">Only 3 left</span> in stock <b>Rs. 2,499</b></div>
+			<p style="display:none">hidden promo</p>
+			<script>var x = 'not text'</script>
+			<div data-page-agent-ignore="true">agent mask</div>`
+		const original = HTMLElement.prototype.getBoundingClientRect
+		HTMLElement.prototype.getBoundingClientRect = function () {
+			return { left: 10, top: 20, width: 100, height: 18, right: 110, bottom: 38, x: 10, y: 20, toJSON() {} } as DOMRect
+		}
+		try {
+			const snap = buildEvidenceSnapshot(new Map(), new Map())
+			const texts = snap.textBlocks!.map((b) => b.text)
+			expect(texts).toContain('Only 3 left')
+			expect(texts).toContain('Rs. 2,499')
+			expect(texts.some((t) => t.includes('in stock'))).toBe(true) // the card's own text run
+			expect(texts.join(' ')).not.toMatch(/hidden promo|not text|agent mask/)
+			expect(snap.textBlocks![0].pageRect).toMatchObject({ x: 10, width: 100, height: 18 })
+		} finally {
+			HTMLElement.prototype.getBoundingClientRect = original
+		}
+	})
+
 	it('describes indexed elements with their attributes', () => {
 		document.body.innerHTML = `<button id="buy" aria-label="Place order">Place Order</button>`
 		const ref = document.getElementById('buy') as HTMLElement

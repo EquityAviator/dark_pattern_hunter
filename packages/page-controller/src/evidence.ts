@@ -62,6 +62,15 @@ export interface EvidenceOverlay {
 	closeControls: { text: string; width: number; height: number }[]
 }
 
+/** A visible piece of page text and where it is (for locating detections). */
+export interface EvidenceTextBlock {
+	text: string
+	/** Document-relative CSS pixels. */
+	pageRect: EvidenceRect
+	/** The block is position: fixed / sticky (stays put while the page scrolls). */
+	fixed?: boolean
+}
+
 export interface EvidenceSnapshot {
 	url: string
 	title: string
@@ -78,6 +87,13 @@ export interface EvidenceSnapshot {
 	formControls: EvidenceFormControl[]
 	/** Visible modal / overlay layers (popup registry, Nagging, Hard To Close). */
 	overlays: EvidenceOverlay[]
+	/**
+	 * Visible text blocks with their rects: the tightest element around each
+	 * run of text (prices, badges, timers, labels). Used to box vision-model
+	 * detections from the page instead of trusting model pixels. Absent in
+	 * snapshots recorded before Phase 4.
+	 */
+	textBlocks?: EvidenceTextBlock[]
 	/** `document.body.innerText`, whitespace-collapsed and truncated. */
 	visibleText: string
 }
@@ -238,6 +254,47 @@ function findOverlays(): EvidenceOverlay[] {
 	return out.slice(0, 10)
 }
 
+const SKIP_TEXT_PARENTS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'IFRAME'])
+const MAX_TEXT_BLOCKS = 600
+const MAX_BLOCK_CHARS = 200
+
+function isFixed(el: Element): boolean {
+	for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
+		const pos = window.getComputedStyle(e).position
+		if (pos === 'fixed' || pos === 'sticky') return true
+	}
+	return false
+}
+
+/**
+ * The tightest element around each visible text run, in document order.
+ * Long containers (paragraphs of prose) are kept but cut; tiny or hidden
+ * ones are skipped.
+ */
+function collectTextBlocks(): EvidenceTextBlock[] {
+	const body = document.body
+	if (!body) return []
+	const seen = new Set<Element>()
+	const out: EvidenceTextBlock[] = []
+	const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+	for (let node = walker.nextNode(); node && out.length < MAX_TEXT_BLOCKS; node = walker.nextNode()) {
+		if (!node.nodeValue || !node.nodeValue.trim()) continue
+		const el = node.parentElement
+		if (!el || seen.has(el)) continue
+		seen.add(el)
+		if (SKIP_TEXT_PARENTS.has(el.tagName.toUpperCase())) continue
+		if (el.closest('[data-page-agent-ignore="true"], [data-browser-use-ignore="true"]')) continue
+		const r = el.getBoundingClientRect()
+		if (r.width < 2 || r.height < 2) continue
+		if (!isVisible(el)) continue
+		const text = cleanText(el.innerText || el.textContent, MAX_BLOCK_CHARS)
+		if (!text) continue
+		const fixed = isFixed(el)
+		out.push({ text, pageRect: toPageRect(r), ...(fixed ? { fixed } : {}) })
+	}
+	return out
+}
+
 export function buildEvidenceSnapshot(
 	selectorMap: Map<number, InteractiveElementDomNode>,
 	elementTextMap: Map<number, string>,
@@ -287,6 +344,7 @@ export function buildEvidenceSnapshot(
 	}
 
 	const overlays = findOverlays()
+	const textBlocks = collectTextBlocks()
 
 	const text = (document.body?.innerText ?? '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n')
 
@@ -305,6 +363,7 @@ export function buildEvidenceSnapshot(
 		elements,
 		formControls,
 		overlays,
+		textBlocks,
 		visibleText: text.length > maxTextChars ? text.slice(0, maxTextChars) : text,
 	}
 }

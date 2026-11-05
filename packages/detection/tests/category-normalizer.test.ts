@@ -32,9 +32,18 @@ describe('normalizeCategory', () => {
     expect(result).toBe(asDarkPatternCategory('Subscription Trap'));
   });
 
-  it('maps alternate label "privacy zuckering" → "Forced Registration"', () => {
+  it('maps alternate label "privacy zuckering" → "Forced Action"', () => {
     const result = normalizeCategory('privacy zuckering');
-    expect(result).toBe(asDarkPatternCategory('Forced Registration'));
+    expect(result).toBe(asDarkPatternCategory('Forced Action'));
+  });
+
+  it('maps the taxonomy 1.x label "Forced Registration" → "Forced Action"', () => {
+    expect(normalizeCategory('Forced Registration')).toBe(asDarkPatternCategory('Forced Action'));
+  });
+
+  it('maps pre-ticked defaults → "Preselection"', () => {
+    expect(normalizeCategory('Preselection')).toBe(asDarkPatternCategory('Preselection'));
+    expect(normalizeCategory('pre-ticked')).toBe(asDarkPatternCategory('Preselection'));
   });
 
   it('maps alternate label "hard to cancel" → "Roach Motel"', () => {

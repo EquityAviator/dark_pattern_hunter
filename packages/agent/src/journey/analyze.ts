@@ -6,7 +6,8 @@
  *   - price ledger: fees first shown late (drip pricing), totals that grow
  *     beyond the listed fees
  *   - cart diff: more cart lines than the journey added; pre-ticked add-ons
- *   - consent defaults: pre-ticked marketing / renewal boxes, pricier default options
+ *   - consent defaults: pre-ticked add-ons, marketing / renewal boxes, pricier
+ *     default options (all Preselection: the DOM state at first paint is the witness)
  *   - popup registry: the same popup on several pages; missing / tiny close controls
  *   - timer probe: countdowns that reset, stock counts that jump on reload
  *   - gate detector: sign-in walls before payment with no guest option
@@ -181,16 +182,16 @@ function analyzeDefaults(steps: Observed[], findings: FindingList): void {
 			const ev = [{ stepIndex: s.index, url: s.url, text: p.label }]
 			if (p.kind === 'add-on') {
 				findings.add(`pre-${p.label}`, {
-					category: cat('Sneaking'),
+					category: cat('Preselection'),
 					instrument: 'consent-defaults',
 					title: `Paid add-on ticked by default: "${p.label.slice(0, 60)}"`,
-					explanation: `"${p.label}" was already ticked when the page loaded. Add-ons you did not choose that are pre-selected are sneaking into the basket.`,
+					explanation: `"${p.label}" was already ticked when the page loaded, so it is bought unless you notice and untick it.`,
 					strength: 'proven',
 					evidence: ev,
 				})
 			} else if (p.kind === 'renewal') {
 				findings.add(`pre-${p.label}`, {
-					category: cat('Subscription Trap'),
+					category: cat('Preselection'),
 					instrument: 'consent-defaults',
 					title: `Auto-renewal / subscription ticked by default`,
 					explanation: `"${p.label}" was pre-ticked, so the purchase turns into a recurring subscription unless you notice and untick it.`,
@@ -199,7 +200,7 @@ function analyzeDefaults(steps: Observed[], findings: FindingList): void {
 				})
 			} else if (p.kind === 'marketing') {
 				findings.add(`pre-${p.label}`, {
-					category: cat('Interface Interference'),
+					category: cat('Preselection'),
 					instrument: 'consent-defaults',
 					title: `Marketing consent pre-ticked`,
 					explanation: `"${p.label}" was ticked before you did anything. Consent must be an active choice; pre-ticked boxes are a preselection dark pattern.`,
@@ -208,7 +209,7 @@ function analyzeDefaults(steps: Observed[], findings: FindingList): void {
 				})
 			} else if (p.kind === 'paid-option' && p.chosenAmount !== undefined && p.cheapestAmount !== undefined) {
 				findings.add(`opt-${p.label}`, {
-					category: cat('Interface Interference'),
+					category: cat('Preselection'),
 					instrument: 'consent-defaults',
 					title: `A pricier option is selected by default`,
 					explanation: `"${p.label}" (${money(p.chosenAmount)}) was selected by default although "${p.cheapestLabel}" costs ${money(p.cheapestAmount)}.`,
@@ -383,7 +384,7 @@ function analyzeGates(record: JourneyRecord, steps: Observed[], findings: Findin
 		if (!gate || !s.observation.passwordField || !sawShopping || s.observation.guestOption) continue
 		const gamified = record.scriptId === 'j7-gamification'
 		findings.add('gate', {
-			category: cat('Forced Registration'),
+			category: cat('Forced Action'),
 			instrument: 'gate-detector',
 			title: gamified ? 'The reward needs an account' : 'Sign-in required before you can pay',
 			explanation: gamified

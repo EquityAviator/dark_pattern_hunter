@@ -22,6 +22,7 @@ export type {
   DetectionLanguage,
   DetectionPromptVariant,
   DetectionRequest,
+  JourneyPromptContext,
   VerificationRequest,
 } from './inference-request.js';
 export type {

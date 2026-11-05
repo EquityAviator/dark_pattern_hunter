@@ -8,6 +8,8 @@ import type { DarkPattern, DatasetEntry } from './datasetDB';
 import { getDatasetEntries, getEffectivePatterns } from './datasetDB';
 import { getImageDimensions } from './coordinateUtils';
 
+import { TAXONOMY_ENTRIES } from '@darkpatternhunter/domain';
+import { normalizeCategory } from '@darkpatternhunter/detection';
 // COCO Format Types
 export interface COCODataset {
   info: {
@@ -55,37 +57,18 @@ export interface COCOCategory {
   supercategory: string;
 }
 
-// Dark Pattern Categories for COCO format
-export const DARK_PATTERN_CATEGORIES: COCOCategory[] = [
-  { id: 1, name: 'Nagging', supercategory: 'dark_pattern' },
-  { id: 2, name: 'Scarcity & Popularity', supercategory: 'dark_pattern' },
-  { id: 3, name: 'FOMO / Urgency', supercategory: 'dark_pattern' },
-  { id: 4, name: 'Reference Pricing', supercategory: 'dark_pattern' },
-  { id: 5, name: 'Disguised Ads', supercategory: 'dark_pattern' },
-  { id: 6, name: 'False Hierarchy', supercategory: 'dark_pattern' },
-  { id: 7, name: 'Interface Interference', supercategory: 'dark_pattern' },
-  { id: 8, name: 'Misdirection', supercategory: 'dark_pattern' },
-  { id: 9, name: 'Hard To Close', supercategory: 'dark_pattern' },
-  { id: 10, name: 'Obstruction', supercategory: 'dark_pattern' },
-  { id: 11, name: 'Bundling', supercategory: 'dark_pattern' },
-  { id: 12, name: 'Sneaking', supercategory: 'dark_pattern' },
-  { id: 13, name: 'Hidden Information', supercategory: 'dark_pattern' },
-  { id: 14, name: 'Subscription Trap', supercategory: 'dark_pattern' },
-  { id: 15, name: 'Roach Motel', supercategory: 'dark_pattern' },
-  { id: 16, name: 'Confirmshaming', supercategory: 'dark_pattern' },
-  { id: 17, name: 'Forced Registration', supercategory: 'dark_pattern' },
-  { id: 18, name: 'Gamification Pressure', supercategory: 'dark_pattern' },
-];
+// COCO categories from the canonical taxonomy: id = taxonomy id (1-based), so
+// earlier exports keep their class ids (taxonomy 2.0 only appended Preselection).
+export const DARK_PATTERN_CATEGORIES: COCOCategory[] = TAXONOMY_ENTRIES.map((e) => ({
+  id: e.id,
+  name: e.label,
+  supercategory: 'dark_pattern',
+}));
 
 function getCategoryId(patternType: string): number {
-  const category = DARK_PATTERN_CATEGORIES.find(
-    (c) =>
-      c.name.toLowerCase() === patternType.toLowerCase() ||
-      patternType
-        .toLowerCase()
-        .includes(c.name.toLowerCase().split('/')[0].trim()),
-  );
-  return category?.id || 0; // 0 for unknown
+  // Accepts alternate and taxonomy 1.x labels ("Forced Registration" → Forced Action).
+  const canonical = normalizeCategory(patternType);
+  return canonical ? (TAXONOMY_ENTRIES.find((e) => e.label === canonical)?.id ?? 0) : 0; // 0 for unknown
 }
 
 function sanitizeFilenameLocal(value: string, fallback: string): string {

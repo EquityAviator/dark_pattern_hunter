@@ -114,9 +114,9 @@ describe('json exporters', () => {
 });
 
 describe('coco exporter', () => {
-  it('produces valid COCO structure with 18 categories', () => {
+  it('produces valid COCO structure with 19 categories', () => {
     const coco = exportAsCOCO([makeEntry()]);
-    expect(coco.categories).toHaveLength(18);
+    expect(coco.categories).toHaveLength(19);
     expect(coco.images.length).toBeGreaterThan(0);
     expect(coco.annotations.length).toBeGreaterThan(0);
   });
@@ -143,7 +143,7 @@ describe('yolo exporter', () => {
     const yolo = exportAsYOLO([makeEntry()]);
     expect(Object.keys(yolo.labelsByImage).length).toBeGreaterThan(0);
     expect(yolo.classesFile).toContain('Nagging');
-    expect(yolo.dataYaml).toContain('nc: 18');
+    expect(yolo.dataYaml).toContain('nc: 19');
   });
 
   it('label format is "class_id cx cy w h" (all normalized)', () => {
@@ -154,7 +154,7 @@ describe('yolo exporter', () => {
         expect(parts).toHaveLength(5);
         const classId = Number(parts[0]);
         expect(classId).toBeGreaterThanOrEqual(1);
-        expect(classId).toBeLessThanOrEqual(18);
+        expect(classId).toBeLessThanOrEqual(19);
         for (let i = 1; i < 5; i++) {
           const val = Number(parts[i]);
           expect(val).toBeGreaterThanOrEqual(0);

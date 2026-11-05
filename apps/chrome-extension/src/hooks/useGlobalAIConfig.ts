@@ -28,8 +28,13 @@ export interface AIReadyState {
   isLocalServerReachable: boolean;
   /** False only when the model is known to be text-only. */
   canSeeImages: boolean;
-  /** False only when the model is known to lack tool calling (Journey mode). */
+  /**
+   * Journey mode's navigator can call tools: the separate Journey model when
+   * one is set in Settings, else the active model (false only when known to lack them).
+   */
   canUseTools: boolean;
+  /** "Provider · model" of a separate Journey model, when set. */
+  navigatorLabel: string | null;
 }
 
 const NOT_READY: AIReadyState = {
@@ -40,13 +45,16 @@ const NOT_READY: AIReadyState = {
   isLocalServerReachable: false,
   canSeeImages: false,
   canUseTools: false,
+  navigatorLabel: null,
 };
 
 export async function evaluateAIReadiness(settings?: AISettings): Promise<AIReadyState> {
   const s = settings ?? (await loadAISettings());
   const a = assessAISettings(s);
+  const nav = s.roles?.navigator ? assessAISettings(s, 'navigator') : a;
+  const navigatorLabel = s.roles?.navigator && nav.spec ? `${nav.spec.name} · ${s.roles.navigator.modelId}` : null;
   const label = a.spec && s.active ? `${a.spec.name} · ${s.active.modelId}` : null;
-  if (!a.configured || !a.spec) return { ...NOT_READY, errorMessage: a.reason, label };
+  if (!a.configured || !a.spec) return { ...NOT_READY, errorMessage: a.reason, label, navigatorLabel };
   const isLocal = a.spec.kind === 'local';
   let reachable = true;
   let errorMessage: string | null = null;
@@ -65,7 +73,8 @@ export async function evaluateAIReadiness(settings?: AISettings): Promise<AIRead
     isLocal,
     isLocalServerReachable: reachable,
     canSeeImages: a.canSeeImages,
-    canUseTools: a.canUseTools,
+    canUseTools: nav.configured && nav.canUseTools,
+    navigatorLabel,
   };
 }
 

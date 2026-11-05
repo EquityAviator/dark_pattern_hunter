@@ -13,29 +13,9 @@ import { type BboxAnnotation, SEVERITY_COLORS } from '../../utils/bboxOverlay';
 import type { DarkPattern } from '../../utils/datasetDB';
 import './BboxEditor.less';
 
-// FIX (Bug 3): Use the SAME canonical 18-category taxonomy as autoLabeling.ts.
-// Previously this was a mismatched 14-label list which caused split class names
-// in YOLO/COCO exports (e.g. 'Roach Motel' vs 'Dead End/Roach Motel').
-const PATTERN_TYPES = [
-  'Nagging',
-  'Scarcity & Popularity',
-  'FOMO / Urgency',
-  'Reference Pricing',
-  'Disguised Ads',
-  'False Hierarchy',
-  'Interface Interference',
-  'Misdirection',
-  'Hard To Close',
-  'Obstruction',
-  'Bundling',
-  'Sneaking',
-  'Hidden Information',
-  'Subscription Trap',
-  'Roach Motel',
-  'Confirmshaming',
-  'Forced Registration',
-  'Gamification Pressure',
-];
+import { DARK_PATTERN_TAXONOMY } from '@darkpatternhunter/domain';
+// The canonical taxonomy (@darkpatternhunter/domain) — one list for the whole system.
+const PATTERN_TYPES = DARK_PATTERN_TAXONOMY;
 
 const SEVERITY_OPTIONS = ['low', 'medium', 'high', 'critical'];
 

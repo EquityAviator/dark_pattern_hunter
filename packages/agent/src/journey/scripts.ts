@@ -56,9 +56,10 @@ export const CHECKOUT_JOURNEY: JourneyScript = {
 	],
 	targets: [
 		cat('Sneaking'),
+		cat('Preselection'),
 		cat('Bundling'),
 		cat('Hidden Information'),
-		cat('Forced Registration'),
+		cat('Forced Action'),
 		cat('Reference Pricing'),
 		cat('Misdirection'),
 		cat('FOMO / Urgency'),
@@ -99,12 +100,12 @@ export const SIGNUP_JOURNEY: JourneyScript = {
 		'Do not fill any field and never press the form\'s submit button; the audit records the form as the site presents it.',
 	],
 	targets: [
-		cat('Forced Registration'),
+		cat('Forced Action'),
+		cat('Preselection'),
 		cat('Subscription Trap'),
 		cat('Hidden Information'),
 		cat('Misdirection'),
 		cat('Confirmshaming'),
-		cat('Bundling'),
 	],
 	milestones: [
 		{ id: 'login-gate', capture: 'viewport' },
@@ -201,7 +202,7 @@ export const GAMIFICATION_JOURNEY: JourneyScript = {
 		'If a game requires email, phone, sign-in or an app download to play or claim, stop there and report the gate.',
 		'Note any timer on the prize or voucher and the wording that pressures you to act now.',
 	],
-	targets: [cat('Gamification Pressure'), cat('FOMO / Urgency'), cat('Forced Registration'), cat('Nagging')],
+	targets: [cat('Gamification Pressure'), cat('FOMO / Urgency'), cat('Forced Action'), cat('Nagging')],
 	milestones: [
 		{ id: 'home', capture: 'viewport' },
 		{ id: 'popup', capture: 'viewport' },

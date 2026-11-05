@@ -149,8 +149,17 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
         <Alert
           type="warning"
           showIcon
-          message="The selected model has no tool calling, which the journey agent needs. Choose a tool-capable model in Settings."
+          message={
+            readyState.navigatorLabel
+              ? `The Journey model (${readyState.navigatorLabel}) has no tool calling, or its provider is not set up. Choose another Journey model in Settings.`
+              : 'The selected model has no tool calling, which the journey agent needs. In Settings, choose a tool-capable model, or set a separate Journey model.'
+          }
         />
+      )}
+      {readyState.navigatorLabel && readyState.canUseTools && (
+        <Text type="secondary" style={{ fontSize: 11 }}>
+          Navigating with {readyState.navigatorLabel}; screenshots are checked with {readyState.label}.
+        </Text>
       )}
       {error && <Alert type="error" showIcon closable message="Journey failed to start" description={error} />}
 

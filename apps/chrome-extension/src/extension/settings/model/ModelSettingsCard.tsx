@@ -59,6 +59,7 @@ import {
 import { DiscoveryError, detectLocalServers, listModels, probeProvider } from '@darkpatternhunter/inference';
 import { CustomProviderForm } from './CustomProviderForm';
 import { capabilityTags } from './ModelOption';
+import { JourneyModelSection } from './JourneyModelSection';
 import { ModelPicker } from './ModelPicker';
 
 const { Text } = Typography;
@@ -315,7 +316,13 @@ export function ModelSettingsCard() {
             'No model selected yet — choose a provider, show its models and pick one.'
           )
         }
-        description={active ? 'Used by Live Guard, Dataset Collection and Journey mode.' : undefined}
+        description={
+          active
+            ? settings.roles?.navigator
+              ? "Used by Live Guard, Dataset Collection and Journey mode's screenshot checks (Journey navigates with its own model, below)."
+              : 'Used by Live Guard, Dataset Collection and Journey mode.'
+            : undefined
+        }
       />
 
       <Segmented<ProviderKind>
@@ -519,6 +526,8 @@ export function ModelSettingsCard() {
           </>
         )
       )}
+
+      <JourneyModelSection settings={settings} onChange={(next) => void persist(next)} />
     </Card>
   );
 }

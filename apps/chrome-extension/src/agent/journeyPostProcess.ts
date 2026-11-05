@@ -3,8 +3,10 @@
  *
  *   1. Timer / stock re-check (J2 procedure): pages that showed a countdown or
  *      a stock claim are loaded again in a background tab and read once more.
- *   2. Vision detection on the captured milestone screenshots, with the same
- *      detection service and taxonomy as Live Guard's quick scan. Reasoning
+ *   2. Vision detection on the captured milestone screenshots with the
+ *      `journey` prompt (the page's place in the flow and the instruments'
+ *      measured facts; `journeyFacts`), then the proven-vs-claimed check in
+ *      the runner (`verifyDetections`). Reasoning
  *      stays on: on small context windows the screenshot is sent at most
  *      1024px wide (fewer image tokens, more room to think), and a capture
  *      whose answer was all reasoning is re-asked in three category batches
@@ -19,6 +21,7 @@ import {
 	type RecheckRecord,
 	extractStockClaims,
 	extractTimers,
+	journeyFacts,
 	recheckTargets,
 } from '@darkpatternhunter/agent';
 import type { DPHModelConfig } from '@darkpatternhunter/configuration';
@@ -174,7 +177,9 @@ export async function runVisionDetection(
         imageWidth: image.width,
         imageHeight: image.height,
         language: 'english',
-        promptVariant: 'viewport',
+        // Journey prompt: flow position + the instruments' measured facts for this page.
+        promptVariant: 'journey',
+        journeyContext: journeyFacts(record, t.stepIndex),
         bboxSpace: 'pixelXYWH',
         taxonomy: TAXONOMY_ENTRIES,
         scanSessionId: record.id,

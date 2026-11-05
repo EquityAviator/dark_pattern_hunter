@@ -33,6 +33,8 @@ export interface TrustedPromptContent {
   readonly url?: string;
   /** Page title (controlled by the page, treated as untrusted). */
   readonly pageTitle?: string;
+  /** Journey variant: flow, stage and step position (computed by the runner). */
+  readonly journey?: { readonly flow: string; readonly stage: string; readonly stepNumber: number; readonly stepCount: number };
 }
 
 /**
@@ -61,6 +63,8 @@ export interface UntrustedPromptContent {
   readonly ragContext?: RAGEvidence;
   /** Optional supporting evidence from earlier scan phases. */
   readonly supportingEvidence?: readonly AnyEvidence[];
+  /** Journey variant: instrument facts (they quote page text). */
+  readonly journeyFacts?: readonly string[];
 }
 
 /**

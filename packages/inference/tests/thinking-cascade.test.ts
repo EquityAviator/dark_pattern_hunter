@@ -74,10 +74,10 @@ describe('detectKeepingThinking', () => {
   });
 
   it('splits into category batches with thinking still on', async () => {
-    // The model runs out of room on 18 categories but manages 6.
+    // The model runs out of room on 19 categories but manages a batch (up to 7).
     const { calls, svc } = service((req) => {
       const asked = askedCategories(req);
-      return asked.length > 6 ? reasoningOnly() : answer(asked[0]!);
+      return asked.length > 7 ? reasoningOnly() : answer(asked[0]!);
     });
     const r = await detectKeepingThinking(svc, request);
     expect(r.mode).toBe('batched');
@@ -93,7 +93,7 @@ describe('detectKeepingThinking', () => {
   it('turns thinking off only for a batch that still runs out', async () => {
     const { calls, svc } = service((req) => {
       const asked = askedCategories(req);
-      if (asked.length > 6) return reasoningOnly();
+      if (asked.length > 7) return reasoningOnly();
       if (asked.includes('Sneaking') && !req.noThink) return reasoningOnly();
       return answer(asked[0]!);
     });

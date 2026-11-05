@@ -146,6 +146,32 @@ export interface JourneyAnalysis {
 	ledger: LedgerRow[]
 }
 
+/**
+ * How far a vision detection is backed (`verify.ts`):
+ *   - `proven`: a deterministic instrument found the same pattern on that page
+ *     (a ticked box in the DOM, a reset timer, a fee first shown late…);
+ *   - `grounded`: its quoted text was found on the page and boxed from the DOM,
+ *     but no instrument can prove the pattern (e.g. False Hierarchy);
+ *   - `claim`: the model's word only — partly found on the page, no element;
+ *   - `unsupported`: its quoted text is not on the page (it may sit inside an
+ *     image, or the model invented it);
+ *   - `ruled-out`: the page contradicts it (the "pre-ticked" box is not
+ *     ticked; the "forced sign-in" page offers guest checkout).
+ */
+export type ClaimStatus = 'proven' | 'grounded' | 'claim' | 'unsupported' | 'ruled-out'
+
+export interface DetectionCheck {
+	status: ClaimStatus
+	/** One plain sentence: what backs or contradicts the detection. */
+	reason: string
+	/** Instrument findings that back it. */
+	findingIds?: string[]
+	/** Share of the quoted evidence words found in the page text (0–1). */
+	textMatch: number
+}
+
+type Box = { x: number; y: number; width: number; height: number }
+
 /** A vision-model detection on one captured screenshot. */
 export interface CaptureDetection {
 	stepIndex: number
@@ -155,7 +181,14 @@ export interface CaptureDetection {
 	severity?: string
 	evidence: string
 	description: string
-	bbox?: { x: number; y: number; width: number; height: number }
+	/** Screenshot pixels: the page element's box when grounded, else the model's. */
+	bbox?: Box
+	/** Where `bbox` came from (`dom`: the matched page element). */
+	bboxSource?: 'vlm' | 'dom'
+	/** The model's own box, kept when a DOM box replaced it. */
+	vlmBbox?: Box
+	/** Proven / grounded / claim / unsupported / ruled-out (Phase 4). */
+	check?: DetectionCheck
 }
 
 export interface VisionAnalysis {
@@ -180,8 +213,10 @@ export interface JourneyRecord {
 	outcome?: string
 	blockedActions: { at: string; tool: string; reason: string; stop: boolean; elementText?: string }[]
 	rechecks?: RecheckRecord[]
-	/** Model that navigated (and ran vision detection). */
+	/** Model that navigated. */
 	modelName?: string
+	/** Model that ran vision detection on the captures (when it differs from the navigator). */
+	visionModelName?: string
 	/** How the navigator prompt was fitted to the model's context window. */
 	promptPlan?: {
 		contextTokens: number

@@ -1,5 +1,5 @@
 /**
- * @darkpatternhunter/inference — 18-category detection system prompt (EN).
+ * @darkpatternhunter/inference — 19-category detection system prompt (EN).
  *
  * Behaviorally equivalent: legacy `DARK_PATTERN_PROMPT.english` from
  * `apps/chrome-extension/src/utils/analysisEngine.ts`.
@@ -19,7 +19,7 @@ export const DETECTION_PROMPT_ENGLISH = `You are an expert dark pattern analyst 
 
 Your task is to analyze the provided webpage screenshot and DOM structure to identify dark patterns.
 
-## Dark Pattern Categories to Detect (18-category taxonomy):
+## Dark Pattern Categories to Detect (19-category taxonomy):
 1. **Nagging** – Repetitive popups, overlays or banners that keep interrupting the user.
 2. **Scarcity & Popularity** – Low-stock / high-demand / “X people viewing now” style pressure.
 3. **FOMO / Urgency** – Countdowns, “last chance” language, expiring offers that push rushed decisions.
@@ -30,14 +30,15 @@ Your task is to analyze the provided webpage screenshot and DOM structure to ide
 8. **Misdirection** – Layout or copy that draws attention away from the real consequence of an action.
 9. **Hard To Close** – Tiny/hidden close buttons, unclear ways to dismiss popups/flows.
 10. **Obstruction** – Extra steps or friction added when cancelling, opting out or leaving a flow.
-11. **Bundling** – Auto‑added items, pre‑ticked checkboxes, or forced add‑ons in carts/plans.
-12. **Sneaking** – Hidden fees, taxes or additions that only appear late in the flow.
+11. **Bundling** – Items sold only as a package, or combined so the parts cannot be compared or bought separately.
+12. **Sneaking** – Items, fees or charges added without the user asking (basket grows, total rises between steps).
 13. **Hidden Information** – Important terms, fees or conditions obscured in fine print or behind extra clicks.
 14. **Subscription Trap** – Easy sign‑up but confusing, buried or blocked cancellation paths.
 15. **Roach Motel** – Easy to get into a state (e.g., subscription, trial, newsletter), hard to get out.
 16. **Confirmshaming** – Guilt‑tripping or shaming language on “No/Decline” choices.
-17. **Forced Registration** – Forcing account creation/login before allowing basic exploration or purchase.
+17. **Forced Action** – Requiring an account, app install or personal data (email / phone) before browsing, buying or claiming an offer.
 18. **Gamification Pressure** – Badges, streaks, points or levels used to push extra spending or engagement.
+19. **Preselection** – Options chosen for the user in advance: pre‑ticked add‑ons, insurance, donations, marketing consent, a pricier default.
 
 ## Analysis Instructions:
 1. Examine the screenshot for visual dark patterns

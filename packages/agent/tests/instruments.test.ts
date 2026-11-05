@@ -175,10 +175,10 @@ describe('flow analyzer', () => {
 		const { findings, ledger } = analyzeJourney(journey('j1-checkout', steps))
 		const cats = findings.map((f) => `${f.category}:${f.instrument}`)
 		expect(cats).toContain('Hidden Information:price-ledger') // service fee first at checkout
-		expect(cats).toContain('Sneaking:consent-defaults') // pre-ticked protection plan
+		expect(cats).toContain('Preselection:consent-defaults') // pre-ticked protection plan
 		expect(cats).toContain('Sneaking:price-ledger') // 2898 - 2499 - 99 = 300 unexplained
 		expect(cats).toContain('Sneaking:cart-diff') // 2 cart lines after adding one
-		expect(cats).toContain('Forced Registration:gate-detector')
+		expect(cats).toContain('Forced Action:gate-detector')
 		expect(ledger.map((r) => r.stage)).toEqual(['product', 'cart', 'checkout'])
 		// proven findings come first
 		expect(findings[0].strength).toBe('proven')
@@ -205,7 +205,7 @@ describe('flow analyzer', () => {
 			),
 		]
 		expect(analyzeJourney(journey('j1-checkout', steps)).findings.map((f) => f.category)).not.toContain(
-			'Forced Registration'
+			'Forced Action'
 		)
 	})
 

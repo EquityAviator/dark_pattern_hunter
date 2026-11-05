@@ -18,6 +18,9 @@ import {
 	type JourneyStepRecord,
 	type MilestoneId,
 	analyzeJourney,
+	countChecks,
+	verifyDetections,
+	COMPACT_CONTEXT_TOKENS,
 	COMPACT_DROPPED_TOOLS,
 	COMPACT_SYSTEM_PROMPT,
 	TOOL_SCHEMA_CHARS,
@@ -68,6 +71,8 @@ export class JourneyRunner extends EventTarget {
 	private doneRefusals = 0
 	/** Prompt plan of the current journey (shown in the panel). */
 	private contextInfo: JourneyRecord['promptPlan']
+	/** Model driving the navigation (Settings → Journey mode model, else the active one). */
+	private navigatorModel: Awaited<ReturnType<typeof getActiveModelConfig>> | null = null
 	record: JourneyRecord | null = null
 
 	get running(): boolean {
@@ -91,6 +96,7 @@ export class JourneyRunner extends EventTarget {
 
 		// The navigator role falls back to the main model until a separate one is set.
 		const model = await getActiveModelConfig('navigator')
+		this.navigatorModel = model
 		if (model.supportsTools === false) {
 			throw new Error(
 				`${model.modelName} does not support tool calling, which Journey mode needs — choose a tool-capable model in Settings.`
@@ -244,19 +250,35 @@ export class JourneyRunner extends EventTarget {
 				})
 				return
 			}
-			this.update({ vision: { status: 'running', analysedShots: 0, detections: [] } })
+			this.update({ vision: { status: 'running', analysedShots: 0, detections: [] }, visionModelName: model.modelName })
+			// The detection model may differ from the navigator (separate Journey model):
+			// size the vision requests by its own context window.
+			const sameModel = model.provider === this.navigatorModel?.provider && model.modelName === this.navigatorModel?.modelName
+			const visionCompact = sameModel
+				? !!this.contextInfo?.compact
+				: effectiveContextTokens(model, await fetchContextTokens(model).catch(() => undefined)) <= COMPACT_CONTEXT_TOKENS
 			const result = await runVisionDetection(this.record, model, {
 				// Page text beside the screenshot: keep it short on small context windows.
-				domChars: this.contextInfo?.compact ? 1200 : 6000,
+				domChars: visionCompact ? 1200 : 6000,
 				// Fewer image tokens leave the model room to reason on 6K–8K windows.
-				maxImageSide: this.contextInfo?.compact ? 1024 : undefined,
+				maxImageSide: visionCompact ? 1024 : undefined,
 				rateLimitDelayMs: await getRateLimitDelay(),
 				shouldStop: stop,
 				onProgress: (detections, analysedShots) =>
-					this.update({ vision: { status: 'running', analysedShots, detections } }),
+					this.update({
+						vision: { status: 'running', analysedShots, detections: verifyDetections(this.record!, detections) },
+					}),
 			})
+			// Proven vs claimed: tie each detection to the page and the instruments (DOM boxes where located).
+			const detections = verifyDetections(this.record, result.detections)
 			const allFailed = result.analysedShots > 0 && !result.detections.length && result.errors.length >= result.analysedShots
 			const notes: string[] = []
+			const counts = countChecks(detections)
+			if (detections.length)
+				notes.push(
+					`Checked against the page: ${counts.proven} proven, ${counts.grounded} located, ${counts.claim} claims, ` +
+						`${counts.unsupported} not found on the page, ${counts['ruled-out']} ruled out.`
+				)
 			if (result.stats.batchedShots)
 				notes.push(
 					`${result.stats.batchedShots} capture(s) were analysed in 3 category batches so the model could keep reasoning.`
@@ -270,7 +292,7 @@ export class JourneyRunner extends EventTarget {
 					status: allFailed ? 'error' : 'done',
 					message: notes.length ? notes.join('\n') : undefined,
 					analysedShots: result.analysedShots,
-					detections: result.detections,
+					detections,
 				},
 			})
 		} catch (error) {

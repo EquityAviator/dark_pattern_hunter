@@ -27,7 +27,7 @@ the page-JS extension API / auth token, `constants.ts` (demo endpoints).
   `@page-agent/core` → `@darkpatternhunter/page-controller` / `@darkpatternhunter/agent`.
 - **page-controller/PageController.ts:** static `SimulatorMask` import (IIFE content script
   can't load lazy chunks); `getEvidenceSnapshot()` and `describeElement()` added.
-- **page-controller/evidence.ts:** new (evidence snapshot for instruments / DOM-grounded boxes).
+- **page-controller/evidence.ts:** new (evidence snapshot for instruments / DOM-grounded boxes; Phase 4 adds `textBlocks`, visible text runs with page rects). `PageController.ts` also re-exports the `EvidenceTextBlock` type.
 - **page-controller/mask:** CSS modules + SVG files replaced by runtime-injected `styles.ts`
   (the IIFE build drops CSS modules); class names prefixed `dph-pa-`.
 - **page-controller/env.d.ts, agent/core/env.d.ts:** own asset declarations (no `vite/client`).

@@ -41,6 +41,8 @@ import { enrichAutoLabel, type AutoLabel, type DatasetEntry, type VerifiedLabel 
 import BboxEditor from './BboxEditor';
 import './LabelReviewPanel.less';
 
+import { DARK_PATTERN_TAXONOMY, getCounterMeasure } from '@darkpatternhunter/domain';
+import { normalizeCategory } from '@darkpatternhunter/detection';
 const { Text, Title, Paragraph } = Typography;
 
 /**
@@ -95,49 +97,9 @@ function resolveScreenshotForPattern(
   return undefined;
 }
 
-// 18-category taxonomy
-const PATTERN_CATEGORIES = [
-  'Nagging',
-  'Scarcity & Popularity',
-  'FOMO / Urgency',
-  'Reference Pricing',
-  'Disguised Ads',
-  'False Hierarchy',
-  'Interface Interference',
-  'Misdirection',
-  'Hard To Close',
-  'Obstruction',
-  'Bundling',
-  'Sneaking',
-  'Hidden Information',
-  'Subscription Trap',
-  'Roach Motel',
-  'Confirmshaming',
-  'Forced Registration',
-  'Gamification Pressure',
-] as const;
+// The canonical taxonomy and counter-measures (@darkpatternhunter/domain).
+const PATTERN_CATEGORIES = DARK_PATTERN_TAXONOMY;
 
-// Countermeasures for each dark pattern category
-const COUNTERMEASURES: Record<string, string> = {
-  'Nagging': 'Use browser extensions to block repetitive popups. Close or dismiss the prompt — you are not obligated to act on repeated requests.',
-  'Scarcity & Popularity': 'Verify scarcity claims independently. Low stock indicators are frequently fabricated. Check back later to see if the item restocks.',
-  'FOMO / Urgency': 'Ignore countdown timers — they often reset on refresh. Take your time to research before purchasing.',
-  'Reference Pricing': 'Research the actual market price on multiple platforms before assuming the crossed-out price is genuine.',
-  'Disguised Ads': 'Look for Sponsored, Ad, or Promoted labels. Ad-blockers can remove many disguised ads automatically.',
-  'False Hierarchy': 'Read all button options carefully. The less prominent button (small, gray) may be the better choice for you.',
-  'Interface Interference': 'Look for all available options before clicking the default highlighted button — it may not be in your best interest.',
-  'Misdirection': 'Slow down and read the full context before clicking. Visual accents may draw your eye away from important information.',
-  'Hard To Close': 'Look for the full browser close button (Alt+F4, ⌘W) or navigate away if dismiss buttons are hidden.',
-  'Obstruction': 'Search for the direct path (e.g., account deletion URL) rather than following the in-app flow.',
-  'Bundling': 'Always review the order summary before confirming a purchase to find pre-checked add-ons.',
-  'Sneaking': 'Review your cart and checkout summary carefully for items you didn\'t actively add.',
-  'Hidden Information': 'Always expand all pricing sections and fee breakdowns before checkout.',
-  'Subscription Trap': 'Read all terms before free trial sign-ups. Set a calendar reminder to cancel before billing begins.',
-  'Roach Motel': 'Look for account deletion via the app\'s settings, or contact support directly. Check for a browser-based account portal.',
-  'Confirmshaming': 'Recognize that "No thanks, I don\'t want to save money" is a manipulation tactic — decline confidently.',
-  'Forced Registration': 'Look for a Guest Checkout option. Use a temporary email service if registration is truly required.',
-  'Gamification Pressure': 'Streaks, coins, and progress bars are artificial scarcity — ignore the pressure and act on your own terms.',
-};
 
 /**
  * Crop a region from a base64 screenshot using bbox [x, y, w, h].
@@ -493,7 +455,8 @@ export default function LabelReviewPanel({
                 const category = item.editedCategory || item.autoLabel.category;
                 const bbox = item.editedBbox || item.autoLabel.bbox;
                 const screenshot = getScreenshotForViewport(item.autoLabel.viewportIndex);
-                const countermeasure = COUNTERMEASURES[category] || 'No countermeasure info available for this pattern.';
+                const canonical = normalizeCategory(category);
+                const countermeasure = canonical ? getCounterMeasure(canonical) : 'No countermeasure info available for this pattern.';
 
                 return (
                   <Card

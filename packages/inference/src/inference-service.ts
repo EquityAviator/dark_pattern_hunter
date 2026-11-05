@@ -188,8 +188,17 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
         viewportLabel: request.viewportLabel,
         url: request.url,
         pageTitle: request.pageTitle,
+        journey: request.journeyContext
+          ? {
+              flow: request.journeyContext.flow,
+              stage: request.journeyContext.stage,
+              stepNumber: request.journeyContext.stepNumber,
+              stepCount: request.journeyContext.stepCount,
+            }
+          : undefined,
       },
       untrusted: {
+        journeyFacts: request.journeyContext?.facts,
         screenshot,
         sanitizedDom,
         domHtml: request.dom,

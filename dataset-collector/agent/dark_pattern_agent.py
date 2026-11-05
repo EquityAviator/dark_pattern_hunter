@@ -25,7 +25,7 @@ from openai import OpenAI
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from config import (
-    OPENAI_API_KEY, MODEL_NAME, BASE_URL, TAXONOMY, TAXONOMY_SET,
+    OPENAI_API_KEY, MODEL_NAME, BASE_URL, TAXONOMY, TAXONOMY_SET, LEGACY_LABELS,
     CONFIDENCE_THRESHOLD, MAX_RETRIES, DATASET_VERSION,
 )
 from capture.browser_capture import CaptureResult, ElementBBox
@@ -445,6 +445,9 @@ class DarkPatternAgent:
         # Check confidence threshold
         if det.confidence < CONFIDENCE_THRESHOLD:
             return False, f"Confidence {det.confidence} < threshold {CONFIDENCE_THRESHOLD}"
+
+        # Taxonomy 1.x labels (e.g. "Forced Registration") map to their 2.0 name.
+        det.category = LEGACY_LABELS.get(det.category.lower(), det.category)
 
         # Check category is in taxonomy
         if det.category.lower() not in TAXONOMY_SET:

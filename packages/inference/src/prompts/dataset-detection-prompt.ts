@@ -32,14 +32,15 @@ Use this taxonomy (aligns with the provided CSV list):
 - Misdirection: layout/copy that diverts attention from the true outcome of an action.
 - Hard To Close: tiny/hidden close buttons; unclear ways to dismiss overlays/flows.
 - Obstruction: extra friction/steps only when cancelling, opting out, or leaving.
-- Bundling: auto-added items or pre-selected add-ons/options in cart/plan.
+- Bundling: items sold only as a package; parts cannot be compared or bought separately.
 - Sneaking: hidden fees, taxes or items that appear only late in the journey.
 - Hidden Information: fees/terms in fine print or only revealed at the last step.
 - Subscription Trap: easy to subscribe, confusing or buried cancellation.
 - Roach Motel: easy to get into a state (e.g., subscription), hard to get out.
 - Confirmshaming: guilt-tripping / shaming language on “No/Decline” options.
-- Forced Registration: forcing account creation/login before basic exploration.
+- Forced Action: requiring an account, app install or personal data before browsing, buying or claiming an offer.
 - Gamification Pressure: badges, streaks, points used to push extra spending/engagement.
+- Preselection: pre-ticked add-ons, insurance, donations, marketing consent, or a pricier option selected by default.
 
 Language coverage: English + Urdu (Perso-Arabic) + Roman Urdu.
 Examples (Roman Urdu): "Jaldi karein", "Aakhri mauqa", "Fori khareedain", "Sirf X baaqi", "Kam stock", "Aur dekhein", "Mansookh karein".

@@ -5,7 +5,10 @@
  * dataset format (one training image per viewport screenshot), so the
  * existing review UI and the COCO / YOLO / UI-TARS / training-JSON exporters
  * work unchanged. Labels per screenshot:
- *   - vision detections on that capture (`bboxSource: 'vlm'`);
+ *   - vision detections on that capture, after the proven-vs-claimed check
+ *     (`verify.ts`): ruled-out and unsupported ones are left out, located ones
+ *     carry the page element's box (`bboxSource: 'dom'`), the rest the model's
+ *     (`'vlm'`), and each records its `verification` status;
  *   - flow findings whose witness is a page element present in the capture —
  *     a pre-ticked box, a popup, a shaming decline button — boxed from the
  *     DOM (`bboxSource: 'dom'`).
@@ -13,13 +16,21 @@
  * cancellation steps) have no single box; they travel in `journey.flowFindings`
  * on the entry where the pattern was concluded.
  */
-import type { EvidenceRect, EvidenceSnapshot } from '@darkpatternhunter/page-controller'
+import type { EvidenceRect } from '@darkpatternhunter/page-controller'
 
+import { type PixelBox, iou, nearestShot, pageRectToShot, toPixelBox, viewportRectToShot } from './geometry'
 import { popupSignature } from './observe'
-import type { CaptureDetection, JourneyFinding, JourneyRecord, JourneyStepRecord, LedgerRow, MilestoneId } from './types'
+import type {
+	CaptureDetection,
+	ClaimStatus,
+	JourneyFinding,
+	JourneyRecord,
+	JourneyStepRecord,
+	LedgerRow,
+	MilestoneId,
+} from './types'
 
-/** `[x, y, width, height]` in screenshot pixels. */
-export type PixelBox = [number, number, number, number]
+export type { PixelBox }
 
 export interface JourneyAutoLabel {
 	category: string
@@ -36,6 +47,8 @@ export interface JourneyAutoLabel {
 	viewportHeight: number
 	viewportId: string
 	bboxSource: 'dom' | 'vlm'
+	/** Proven-vs-claimed status of a vision label; `instrument` for labels built from instrument findings. */
+	verification?: ClaimStatus | 'instrument'
 }
 
 export interface JourneyDatasetMeta {
@@ -87,7 +100,8 @@ export interface JourneyDatasetEntry {
 	journey: JourneyDatasetMeta
 }
 
-export const JOURNEY_DATASET_VERSION = 'journey-v1'
+/** journey-v2: taxonomy 2.0 labels; vision labels verified, with DOM boxes where located. */
+export const JOURNEY_DATASET_VERSION = 'journey-v2'
 const INSTRUMENT_MODEL = 'dph-journey-instruments'
 
 export interface JourneyDatasetOptions {
@@ -107,34 +121,6 @@ function describeStep(step: JourneyStepRecord): string {
 	const input = step.action.input as Record<string, unknown> | undefined
 	const detail = input && Object.keys(input).length ? ` ${JSON.stringify(input).slice(0, 120)}` : ''
 	return `${step.action.tool}${detail}`
-}
-
-/** Pixel box of a page-space rect inside one screenshot, or null when it is not in view. */
-function pageRectToShot(
-	rect: EvidenceRect,
-	shot: JourneyStepRecord['screenshots'][number],
-	viewport: EvidenceSnapshot['viewport']
-): PixelBox | null {
-	const scale = shot.width / Math.max(1, viewport.width)
-	const top = rect.y - shot.scrollY
-	const visibleTop = Math.max(0, top)
-	const visibleBottom = Math.min(viewport.height, top + rect.height)
-	if (rect.width <= 0 || visibleBottom - visibleTop < Math.min(8, rect.height / 2)) return null
-	return [
-		Math.round(rect.x * scale),
-		Math.round(visibleTop * scale),
-		Math.round(rect.width * scale),
-		Math.round((visibleBottom - visibleTop) * scale),
-	]
-}
-
-/** Screenshot of the step closest to the scroll position the snapshot was taken at. */
-function nearestShot(step: JourneyStepRecord, scrollY: number): number {
-	let best = 0
-	step.screenshots.forEach((s, i) => {
-		if (Math.abs(s.scrollY - scrollY) < Math.abs(step.screenshots[best].scrollY - scrollY)) best = i
-	})
-	return best
 }
 
 /** DOM boxes for findings whose witness is an element on this step's page. */
@@ -173,17 +159,7 @@ function groundFinding(
 		const overlay = snap.overlays.find((o) => sig && popupSignature(o.text).startsWith(sig.slice(0, 40)))
 		if (!overlay) return out
 		const shotIndex = nearestShot(step, snap.viewport.scrollY)
-		const shot = step.screenshots[shotIndex]
-		const scale = shot.width / Math.max(1, snap.viewport.width)
-		out.push({
-			shotIndex,
-			bbox: [
-				Math.round(Math.max(0, overlay.rect.x) * scale),
-				Math.round(Math.max(0, overlay.rect.y) * scale),
-				Math.round(Math.min(overlay.rect.width, snap.viewport.width) * scale),
-				Math.round(Math.min(overlay.rect.height, snap.viewport.height) * scale),
-			],
-		})
+		out.push({ shotIndex, bbox: viewportRectToShot(overlay.rect, step.screenshots[shotIndex], snap.viewport) })
 	}
 	return out
 }
@@ -200,7 +176,7 @@ export function journeyToDatasetEntries(
 	const minConfidence = options.minConfidence ?? 0.5
 	const findings = record.analysis?.findings ?? []
 	const vision = record.vision?.detections ?? []
-	const model = record.modelName ?? 'unknown'
+	const model = record.visionModelName ?? record.modelName ?? 'unknown'
 	const out: JourneyDatasetEntry[] = []
 
 	for (const step of record.steps) {
@@ -222,18 +198,23 @@ export function journeyToDatasetEntries(
 			viewportId: `${record.id}_${step.index}_${shotIndex}`,
 		})
 
+		const visionLabels: JourneyAutoLabel[] = []
 		for (const d of vision.filter((v: CaptureDetection) => v.stepIndex === step.index)) {
 			if (!d.bbox || d.confidence < minConfidence || !labelsPerShot[d.shotIndex]) continue
-			labelsPerShot[d.shotIndex].push({
+			const status = d.check?.status
+			if (status === 'ruled-out' || status === 'unsupported') continue
+			visionLabels.push({
 				category: d.category,
-				bbox: [Math.round(d.bbox.x), Math.round(d.bbox.y), Math.round(d.bbox.width), Math.round(d.bbox.height)],
-				confidence: d.confidence,
+				bbox: toPixelBox(d.bbox),
+				// An instrument-backed label is as reliable as the instrument.
+				confidence: status === 'proven' ? Math.max(d.confidence, 0.9) : d.confidence,
 				model,
-				description: d.description,
+				description: d.check ? `${d.description} [${status}: ${d.check.reason}]` : d.description,
 				severity: severityOf(d.severity),
 				evidence: d.evidence,
 				location: `journey step ${step.index + 1}`,
-				bboxSource: 'vlm',
+				bboxSource: d.bboxSource ?? 'vlm',
+				verification: status,
 				...base(d.shotIndex),
 			})
 		}
@@ -252,10 +233,20 @@ export function journeyToDatasetEntries(
 					evidence: f.evidence.find((e) => e.stepIndex === step.index)?.text,
 					location: f.title,
 					bboxSource: 'dom',
+					verification: 'instrument',
 					...base(shotIndex),
 				})
 			}
 			if (!boxes.length && concludingStep(f) === step.index) stepFindings.push(f)
+		}
+
+		// A vision label that repeats an instrument label (same category, same place) is dropped.
+		for (const v of visionLabels) {
+			const shotLabels = labelsPerShot[v.viewportIndex]
+			const repeats = shotLabels.some(
+				(l) => l.verification === 'instrument' && l.category === v.category && iou(l.bbox, v.bbox) > 0.5
+			)
+			if (!repeats) shotLabels.push(v)
 		}
 
 		const labels = labelsPerShot.flat()

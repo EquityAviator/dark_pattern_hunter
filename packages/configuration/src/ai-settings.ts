@@ -150,6 +150,20 @@ export function withActiveModel(s: AISettings, providerId: string, modelId: stri
   };
 }
 
+/**
+ * Give a role its own model, or (`undefined`) make it follow the active
+ * model again. Journey mode's navigator needs tool calling, which a vision
+ * model used for detection may lack.
+ */
+export function withRoleModel(s: AISettings, role: ModelRole, ref: ModelRef | undefined): AISettings {
+  const { [role]: _old, ...rest } = s.roles ?? {};
+  const roles = ref ? { ...rest, [role]: ref } : rest;
+  return {
+    ...(ref ? withProvider(s, ref.providerId, { lastModel: ref.modelId }) : s),
+    roles: Object.keys(roles).length ? roles : undefined,
+  };
+}
+
 export function withCustomProvider(s: AISettings, def: CustomProviderDef): AISettings {
   return { ...s, customProviders: [...s.customProviders.filter((c) => c.id !== def.id), def] };
 }

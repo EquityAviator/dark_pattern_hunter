@@ -45,9 +45,9 @@ ${DARK_PATTERN_TAXONOMY.join(', ')}
 Look for:
 - Countdown timers (urgency/FOMO) in DOM structure
 - Crossed-out prices or fake "was/now" pricing (Reference Pricing)
-- Pre-checked checkboxes for add-ons (Bundling/Sneaking)
+- Pre-checked checkboxes / pre-selected options (Preselection)
 - Small/hidden unsubscribe paths (Roach Motel/Subscription Trap)
-- Forced account/registration gates (Forced Registration)
+- Forced account/registration, app-download or phone/email gates (Forced Action)
 - Nagging popups or repeated prompts (Nagging)
 - Urgency/scarcity text in class names or data attributes
 - Hidden fees or condition text in small/secondary elements (Hidden Information)

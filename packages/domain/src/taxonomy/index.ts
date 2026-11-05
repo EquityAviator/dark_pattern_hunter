@@ -1,8 +1,17 @@
 /**
  * @darkpatternhunter/domain — Canonical Dark Pattern Hunter taxonomy.
  *
- * This is the SINGLE source of truth for the 18 dark pattern categories used across
+ * This is the SINGLE source of truth for the 19 dark pattern categories used across
  * the entire Dark Pattern Hunter system (extension, Python collector, fine-tuning pipeline).
+ *
+ * Version 2.0.0 (Phase 4, research report §taxonomy):
+ *   - "Forced Registration" became "Forced Action" (same id 17): registration walls
+ *     plus forced app downloads, data disclosure and unrelated required actions.
+ *     The old label is still accepted everywhere through ALTERNATE_LABEL_MAP.
+ *   - "Preselection" added as id 19 (pre-ticked / pre-selected defaults). Pre-ticked
+ *     items go to Preselection, items added without a click to Sneaking, and
+ *     Bundling keeps how combined offers are presented.
+ *   Ids 1–18 are unchanged, so COCO / YOLO class ids of earlier exports stay valid.
  *
  * Migration target: replaces the 3 duplicated taxonomy definitions in
  *   - apps/chrome-extension/src/utils/analysisEngine.ts (DARK_PATTERN_CATEGORIES)
@@ -27,8 +36,9 @@ export const DARK_PATTERN_TAXONOMY = [
   'Subscription Trap',
   'Roach Motel',
   'Confirmshaming',
-  'Forced Registration',
+  'Forced Action',
   'Gamification Pressure',
+  'Preselection',
 ] as const;
 
 export type DarkPatternCategory = (typeof DARK_PATTERN_TAXONOMY)[number] & {
@@ -128,9 +138,9 @@ export const TAXONOMY_ENTRIES: readonly TaxonomyEntry[] = [
   {
     id: 11,
     label: 'Bundling' as DarkPatternCategory,
-    definition: 'Auto-added items, pre-ticked checkboxes, or forced add-ons the user must opt out of.',
-    counterMeasure: 'Review every item in cart before checkout. Untick default-on add-ons at each step.',
-    detectionHints: ['prechecked checkbox for add-on', 'item added to cart without explicit click', '"customers also bought" auto-included'],
+    definition: 'Products or services sold only as a combined package, or presented so the parts cannot be compared or bought separately.',
+    counterMeasure: 'Check whether each part is sold on its own and compare the bundle price with the parts.',
+    detectionHints: ['add-on only sold together with the product', '"combo" price with no per-item prices', 'warranty / protection plan merged into the product price'],
   },
   {
     id: 12,
@@ -169,10 +179,10 @@ export const TAXONOMY_ENTRIES: readonly TaxonomyEntry[] = [
   },
   {
     id: 17,
-    label: 'Forced Registration' as DarkPatternCategory,
-    definition: 'Forcing account creation or login before exploration or purchase — extracting data the user didn\'t intend to share.',
-    counterMeasure: 'Try guest checkout. Use a throwaway email. Avoid services that gate browsing behind sign-up.',
-    detectionHints: ['"sign in to continue" gating browsing', 'no guest checkout option', 'login required to view pricing'],
+    label: 'Forced Action' as DarkPatternCategory,
+    definition: 'Requiring an unrelated action to continue: creating an account, installing the app, or giving personal data (email, phone) before browsing, buying or claiming an offer.',
+    counterMeasure: 'Try guest checkout, or the website instead of the app. Use a throwaway email. Avoid services that gate browsing behind sign-up.',
+    detectionHints: ['"sign in to continue" gating browsing or checkout', 'no guest checkout option', '"enter your phone number to spin"', '"continue in the app" wall'],
   },
   {
     id: 18,
@@ -180,6 +190,13 @@ export const TAXONOMY_ENTRIES: readonly TaxonomyEntry[] = [
     definition: 'Badges, streaks, points, or levels used to push extra spending or engagement beyond the user\'s intent.',
     counterMeasure: 'Disable gamification notifications. Evaluate each purchase independently of streaks or badges.',
     detectionHints: ['"don\'t break your streak!"', 'spinning wheel / scratch card / loot box', 'badge for higher spending tier'],
+  },
+  {
+    id: 19,
+    label: 'Preselection' as DarkPatternCategory,
+    definition: 'An option chosen for the user in advance (a pre-ticked add-on, insurance, donation, membership, marketing consent or a pricier default) that they must notice and undo.',
+    counterMeasure: 'Check every checkbox, switch and default option before paying or signing up, and untick what you did not choose.',
+    detectionHints: ['checkbox already ticked for insurance / protection / donation', 'newsletter or partner-sharing consent ticked by default', 'pricier delivery or plan selected by default'],
   },
 ];
 
@@ -199,12 +216,25 @@ const ALTERNATE_LABEL_MAP_RAW: Record<string, DarkPatternCategory> = {
   'bait-and-switch': 'Misdirection' as DarkPatternCategory,
   'trick question': 'Misdirection' as DarkPatternCategory,
   'trick questions': 'Misdirection' as DarkPatternCategory,
-  'privacy zuckering': 'Forced Registration' as DarkPatternCategory,
-  'forced login': 'Forced Registration' as DarkPatternCategory,
-  'forced sign-up': 'Forced Registration' as DarkPatternCategory,
-  preselection: 'Bundling' as DarkPatternCategory,
-  'pre-selected': 'Bundling' as DarkPatternCategory,
-  'pre-ticked': 'Bundling' as DarkPatternCategory,
+  // Taxonomy 1.x label (renamed in 2.0.0).
+  'forced registration': 'Forced Action' as DarkPatternCategory,
+  'privacy zuckering': 'Forced Action' as DarkPatternCategory,
+  'forced login': 'Forced Action' as DarkPatternCategory,
+  'forced sign-up': 'Forced Action' as DarkPatternCategory,
+  'forced enrollment': 'Forced Action' as DarkPatternCategory,
+  'forced enrolment': 'Forced Action' as DarkPatternCategory,
+  'forced app download': 'Forced Action' as DarkPatternCategory,
+  'forced disclosure': 'Forced Action' as DarkPatternCategory,
+  'login wall': 'Forced Action' as DarkPatternCategory,
+  'pre-selected': 'Preselection' as DarkPatternCategory,
+  'pre-selection': 'Preselection' as DarkPatternCategory,
+  'pre-ticked': 'Preselection' as DarkPatternCategory,
+  'prechecked': 'Preselection' as DarkPatternCategory,
+  'pre-checked': 'Preselection' as DarkPatternCategory,
+  'bad defaults': 'Preselection' as DarkPatternCategory,
+  'default opt-in': 'Preselection' as DarkPatternCategory,
+  'basket sneaking': 'Sneaking' as DarkPatternCategory,
+  'drip pricing': 'Hidden Information' as DarkPatternCategory,
   'hard to cancel': 'Roach Motel' as DarkPatternCategory,
   'roach motel': 'Roach Motel' as DarkPatternCategory,
   'easy in hard out': 'Roach Motel' as DarkPatternCategory,
@@ -237,7 +267,7 @@ const CONFIDENCE_BANDS_RAW = {
 } as const;
 export const CONFIDENCE_BANDS = CONFIDENCE_BANDS_RAW;
 
-export const TAXONOMY_VERSION = '1.0.0';
+export const TAXONOMY_VERSION = '2.0.0';
 
 export function getTaxonomyEntry(label: DarkPatternCategory): TaxonomyEntry {
   const entry = TAXONOMY_ENTRIES.find((e) => e.label === label);

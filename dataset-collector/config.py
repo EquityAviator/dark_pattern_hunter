@@ -67,7 +67,9 @@ VIEWPORT_HEIGHT: int = 1080
 PAGE_LOAD_TIMEOUT_MS: int = 30_000
 SCROLL_PAUSE_MS: int = 500            # Pause between scroll steps for lazy-load
 
-# ── Dark Pattern Taxonomy (18 categories — canonical labels) ──────────────────
+# ── Dark Pattern Taxonomy (19 categories — canonical labels, taxonomy 2.0.0) ──
+# Mirrors packages/domain/src/taxonomy/index.ts. "Forced Registration" was renamed
+# "Forced Action" (same position) and "Preselection" was appended.
 TAXONOMY: list[str] = [
     "Nagging",
     "Scarcity & Popularity",
@@ -85,9 +87,13 @@ TAXONOMY: list[str] = [
     "Subscription Trap",
     "Roach Motel",
     "Confirmshaming",
-    "Forced Registration",
+    "Forced Action",
     "Gamification Pressure",
+    "Preselection",
 ]
+
+# Labels from taxonomy 1.x that still appear in older data.
+LEGACY_LABELS: dict[str, str] = {"forced registration": "Forced Action"}
 
 TAXONOMY_SET: set[str] = {t.lower() for t in TAXONOMY}
 

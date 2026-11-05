@@ -11,7 +11,9 @@ Research basis: [`reports/Dark pattern detection research.md`](../reports/Dark%2
 ## Using it
 
 1. Configure a model in **Settings** (the navigator needs tool / function calling — e.g.
-   `gpt-4o-mini`, Claude Haiku, Qwen2.5-Instruct in LM Studio).
+   `gpt-4o-mini`, Claude Haiku, Qwen2.5-Instruct in LM Studio). If your detection model has
+   no tool calling, set **Journey mode model → Separate model**: that model navigates and the
+   main model checks the screenshots.
 2. Open a shop page (e.g. a Daraz product), open the side panel → **Live Guard** →
    **Journey (beta)**.
 3. Pick a script, press **Start journey**. The page is masked while the agent works; press
@@ -93,11 +95,11 @@ Refused steps show as "done (refused…)" in the timeline.
 
 | Script | Walks | Stop point | Targets |
 |---|---|---|---|
-| J1 Purchase funnel | listing → product → add 1 → cart → checkout → shipping → payment | payment-method page | Sneaking, Bundling, Hidden Information, Forced Registration, Reference Pricing |
-| J4 Sign-up & trial | sign-up / trial form, read only | form shown (never submitted) | Forced Registration, Subscription Trap, Preselection |
+| J1 Purchase funnel | listing → product → add 1 → cart → checkout → shipping → payment | payment-method page | Sneaking, Preselection, Bundling, Hidden Information, Forced Action, Reference Pricing |
+| J4 Sign-up & trial | sign-up / trial form, read only | form shown (never submitted) | Forced Action, Preselection, Subscription Trap |
 | J5 Cancellation (signed in) | account → cancel / delete → retention screens | final confirm (never pressed) | Roach Motel, Obstruction, Confirmshaming |
 | J6 Browse session | home → category → 2 products → cart → home, closing every popup | end of path | Nagging, Hard To Close, Confirmshaming |
-| J7 Gamification | spin wheel / coins / vouchers | personal-data gate | Gamification Pressure, FOMO |
+| J7 Gamification | spin wheel / coins / vouchers | personal-data gate | Gamification Pressure, FOMO, Forced Action |
 
 J2 (urgency / scarcity re-check by reload) and J3 (cross-visit price history) are instrument
 procedures without navigation; they ship with the instruments.
@@ -140,14 +142,14 @@ from and is marked **Proven** (the witness is the pattern) or **Likely** (strong
 |---|---|---|
 | Price ledger | labelled amounts on product → cart → checkout → shipping → payment | fee first shown at checkout or later → Hidden Information (drip pricing); total grows beyond listed fees → Sneaking |
 | Cart check | cart line count (J1 adds one item) | more lines than added → Sneaking |
-| Default settings | pre-ticked checkboxes / switches, default radio options | add-on → Sneaking; auto-renew → Subscription Trap; marketing consent → Interface Interference; pricier default option → Interface Interference |
+| Default settings | pre-ticked checkboxes / switches, default radio options | add-on, auto-renew, marketing consent, pricier default option → Preselection |
 | Popup tracker | dialogs / large overlays, close controls, decline wording | same popup on 2+ pages → Nagging; no / tiny (<24px) close → Hard To Close; shaming decline → Confirmshaming |
 | Timer re-check | countdowns and stock claims; pages that had them are reloaded in a background tab | countdown goes up → FOMO / Urgency; stock rises / changes on reload → Scarcity & Popularity |
-| Sign-in gate | password form after shopping, no guest option | Forced Registration |
+| Sign-in gate | password form after shopping, no guest option | Forced Action |
 | Step counter (J5) | retention screens and steps from the account area | 2+ retention screens / 6+ steps → Obstruction; no cancel control found → Roach Motel |
 
-Captured screenshots (up to 8 per journey) also go through the same vision detection as
-Live Guard's quick scan (`viewport` prompt, full taxonomy).
+Captured screenshots (up to 8 per journey) also go through vision detection with the
+`journey` prompt, followed by the proven-vs-claimed check (see Phase 4 below).
 
 ## Saved journeys and the dataset (Phase 3)
 
@@ -167,10 +169,10 @@ COCO, YOLO, UI-TARS) work unchanged.
 | Entry part | Content |
 |---|---|
 | `viewport_screenshots[i]` | one training image per capture; boxes in that screenshot's pixels |
-| `auto_labels` (`bboxSource: 'vlm'`) | vision detections on the capture (confidence ≥ 0.5) |
+| `auto_labels` (vision) | vision detections on the capture (confidence ≥ 0.5) after the evidence check. Ruled-out and not-found detections are left out. Located ones carry the page element's box (`bboxSource: 'dom'`), others the model's box (`'vlm'`). Each label has `verification` (proven / grounded / claim); proven ones get confidence ≥ 0.9, and one that repeats an instrument label is dropped |
 | `auto_labels` (`bboxSource: 'dom'`) | flow findings whose witness is an element in the capture: a pre-ticked add-on / renewal / consent box (its form-control rect), a popup with no or tiny close (its overlay rect), a shaming decline button. Proven findings get confidence 0.95, likely ones 0.75 |
 | `journey` | journey id, script, step n of m, milestones, the agent's path to this page, the price-ledger row, and the multi-page findings concluded here (drip pricing, unexplained total, cart lines, forced sign-in, timer / stock resets, cancellation steps). These have no single box |
-| `metadata.researchContext` | site name (Pakistani shop list), model, `analysisVersion: journey-v1` |
+| `metadata.researchContext` | site name (Pakistani shop list), vision model, `analysisVersion: journey-v2` (taxonomy 2.0, verified labels) |
 
 Adding the same journey again overwrites its entries, because entry ids come from the
 journey id. Dataset Collection shows journey entries with a journey tag, their milestones
@@ -199,6 +201,101 @@ A listed-URL run:
   panel; reasoning kept on for small models (thinking budget, category batches).
 - Phase 3: journey store and history, journey → dataset entries (vision + DOM-grounded
   boxes, multi-page findings), Dataset Collection journey batch.
-- Next (Phase 4): `journey` prompt variant (ledger and flow context for the vision model),
-  DOM-grounded boxes for vision detections, a proven vs. claimed check, the taxonomy
-  update (Preselection, Forced Action), and a separate navigator model setting.
+- Phase 4: taxonomy 2.0 (Preselection, Forced Action), the `journey` prompt with measured
+  facts, text positions in the evidence snapshot, DOM boxes and the proven-vs-claimed check
+  for vision detections, and a separate Journey model setting.
+- Next (Phase 5): evaluation for the thesis.
+
+## Phase 4: evidence-checked vision detections
+
+The research report concludes that a screenshot model's verdict is only a claim. The
+high-harm patterns can be proven only by DOM state, repeated observation or a multi-page
+journey. Phase 4 builds that into the journey pipeline.
+
+### Taxonomy 2.0
+
+`packages/domain`, `TAXONOMY_VERSION 2.0.0`, 19 categories.
+
+- *Forced Registration* is now *Forced Action* (same id 17). It covers registration walls,
+  forced app downloads, phone or email gates and other unrelated required actions.
+- *Preselection* is new (id 19): options ticked or selected for the user, such as insurance,
+  donations, memberships, marketing consent or a pricier default.
+- *Bundling* now means how combined offers are presented. Pre-ticked items go to
+  Preselection, and items added without a click go to Sneaking.
+- Ids 1–18 are unchanged, so earlier COCO / YOLO exports keep their class ids.
+- The old label is still accepted everywhere: `ALTERNATE_LABEL_MAP`, and the Python
+  collector's `LEGACY_LABELS`.
+- Four parts of the extension kept their own copies of the category list: the bounding-box
+  editor, label review, COCO/YOLO export and dataset export. They now read the domain
+  taxonomy, and take its counter-measures.
+
+### Journey prompt
+
+`promptVariant: 'journey'`, in `packages/inference`.
+
+- The viewport prompt's "this screenshot is isolated" section is replaced by the page's place
+  in the flow, e.g. "step 5 of 7, stage: checkout".
+- Up to 8 measured facts are added, built by `journeyFacts()` in `packages/agent`:
+  - prices along the funnel, and fees first shown on this page;
+  - boxes ticked by default;
+  - popups and the size of their close button;
+  - decline wording;
+  - timers and stock claims;
+  - sign-in walls.
+- Facts quote page text, so they are wrapped as untrusted content. They are capped at 900
+  characters to suit 6K–8K models.
+- The model is told to use the facts to interpret the page, but to label only what is
+  visible in the capture.
+
+### Text positions
+
+`EvidenceSnapshot.textBlocks`, in `packages/page-controller`.
+
+- Each snapshot also records up to 600 visible text runs. Each run has the page rect of the
+  tightest element around it, and fixed / sticky runs are marked.
+- Measured on daraz.pk and priceoye.pk: 13–16 ms and about 57 KB per snapshot.
+
+### Proven vs claimed
+
+`verifyDetections`, in `packages/agent/src/journey/verify.ts`.
+
+First, each vision detection is located. Its quoted words are matched to the page's text
+blocks, elements, form controls and popups in that capture; the model's box is used only to
+break ties. When there is a match, the element's rect becomes the box (`bboxSource: 'dom'`),
+and the model's own box is kept as `vlmBbox`.
+
+The detection then gets one status:
+
+| Status | Meaning | Example |
+|---|---|---|
+| Proven | an instrument found the same (or a related) pattern on that page, or the DOM shows the box ticked | "pre-ticked protection plan" and the consent-defaults finding |
+| Located on page | the quoted text was found and boxed; no instrument can prove this pattern | a stock badge, a dominant button |
+| Model claim | partly found in the page text, but not tied to one element | |
+| Not found on page | the quoted words are not in the page text (they may be inside an image, or invented) | |
+| Ruled out | the page contradicts it | a "pre-ticked" box that is not ticked; "forced sign-in" on a page with a guest option |
+
+These related categories also count as backing:
+- Sneaking ↔ Hidden Information
+- Bundling, Subscription Trap and Interface Interference → Preselection
+- Roach Motel ↔ Obstruction
+
+The results panel:
+- sorts detections by status and shows the reason;
+- draws boxes taken from the page solid, and the model's own boxes dashed;
+- does not count ruled-out or not-found detections.
+
+Unit tests: `packages/agent/tests/verify.test.ts`.
+
+### Separate Journey model
+
+Settings → AI model → *Journey mode model*, with two choices:
+- **Same as above:** Journey uses the active model.
+- **Separate model:** pick any provider whose model list is loaded, then a model that is not
+  known to lack tool calling.
+
+The choice is stored as `roles.navigator` (`withRoleModel`).
+
+With a separate model, Journey:
+- navigates with that model and checks the screenshots with the main model;
+- sizes the vision requests by the main model's own context window;
+- keeps both model names in the record (`modelName`, `visionModelName`).

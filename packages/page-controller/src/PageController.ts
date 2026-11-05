@@ -473,4 +473,5 @@ export type {
 	EvidenceOverlay,
 	EvidenceRect,
 	EvidenceSnapshot,
+	EvidenceTextBlock,
 } from './evidence'

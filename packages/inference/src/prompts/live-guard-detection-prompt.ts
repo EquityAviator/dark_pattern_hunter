@@ -47,7 +47,8 @@ This is a live scan for consumer protection. Focus on patterns that:
 FLOW-BASED DETECTION RULES (CRITICAL):
 - SNEAKING: Compare the prices shown on this page with the prices listed in the "RETRIEVED SESSION CONTEXT". If the total price has silently increased (due to hidden fees/taxes added late in the checkout flow), flag it as "Sneaking".
 - OBSTRUCTION & ROACH MOTEL: Check the "RETRIEVED SESSION CONTEXT". If the user has visited multiple consecutive 'Settings' or 'Cancellation' pages, or if they are currently trapped in a multi-step flow just to delete an account or cancel a subscription, flag it as "Obstruction" or "Roach Motel" depending on severity.
-- FORCED REGISTRATION: If the current page blocks the user from browsing/checking out and forces an account creation, flag it as "Forced Registration".
+- FORCED ACTION: If the current page blocks the user from browsing/checking out and forces an account creation, app install or personal data, flag it as "Forced Action".
+- PRESELECTION: A checkbox, switch or option already chosen for the user (insurance, donation, membership, marketing consent, pricier delivery) is "Preselection".
 
 For each detected pattern, provide a counterMeasure field with actionable advice for the user.
 
@@ -55,7 +56,7 @@ IMPORTANT: Return STRICT JSON with this exact structure:
 {
   "patterns": [
     {
-      "type": "Pattern Type — must be one of the 18-category taxonomy labels",
+      "type": "Pattern Type — must be one of the 19-category taxonomy labels",
       "description": "Brief description",
       "severity": "low|medium|high|critical",
       "location": "Where on the page (include relative position like top/middle/bottom and nearby anchor such as price/header/checkout/footer)",

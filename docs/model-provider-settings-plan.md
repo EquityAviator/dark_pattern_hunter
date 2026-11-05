@@ -32,8 +32,8 @@ one addition: more Chinese and other providers.
 **Deferred**
 
 - **Azure OpenAI form.** The client still works from env (CLI) only.
-- **Settings UI for the separate Journey navigator model.** Storage and runtime are done:
-  `roles.navigator`; Journey uses `getActiveModelConfig('navigator')`.
+- ~~Settings UI for the separate Journey navigator model~~ — built in Phase 4
+  (*Journey mode model* section, `withRoleModel`; see `docs/journey-mode.md`).
 - **LM Studio context.** Only the *loaded* context counts as the usable window. An
   unloaded model shows "up to N" and Journey plans with a safe default.
 

@@ -9,6 +9,7 @@ import {
   upsertDatasetEntryRemote,
 } from './datasetSupabaseSync';
 
+import { DARK_PATTERN_TAXONOMY } from '@darkpatternhunter/domain';
 // Database configuration
 const DB_NAME = 'dph_dataset';
 const DB_VERSION = 1;
@@ -67,6 +68,8 @@ export interface AutoLabel {
   viewportId?: string; // Stable capture identity (e.g., tabId_viewportIndex)
   /** dom = bbox from evidence grounding; vlm = model bbox */
   bboxSource?: 'dom' | 'vlm';
+  /** Journey labels: proven / grounded / claim (vision, after the evidence check) or instrument. */
+  verification?: string;
   /** Whether temporal evidence (timer ticks / popup recurrence) confirmed this label.
    *  Only set for 'Nagging' and 'FOMO / Urgency' categories; undefined for all others. */
   temporalConfirmed?: boolean;
@@ -313,27 +316,8 @@ export const exportDatasetAsJSON = async (
   return JSON.stringify(entries, null, spacing);
 };
 
-/** Canonical 18-category taxonomy labels (for export metadata — keep aligned with autoLabeling / COCO). */
-export const DATASET_TAXONOMY_LABELS = [
-  'Nagging',
-  'Scarcity & Popularity',
-  'FOMO / Urgency',
-  'Reference Pricing',
-  'Disguised Ads',
-  'False Hierarchy',
-  'Interface Interference',
-  'Misdirection',
-  'Hard To Close',
-  'Obstruction',
-  'Bundling',
-  'Sneaking',
-  'Hidden Information',
-  'Subscription Trap',
-  'Roach Motel',
-  'Confirmshaming',
-  'Forced Registration',
-  'Gamification Pressure',
-] as const;
+/** Canonical taxonomy labels for export metadata (@darkpatternhunter/domain). */
+export const DATASET_TAXONOMY_LABELS = DARK_PATTERN_TAXONOMY;
 
 /** One normalized label for vision / JSON training pipelines */
 export interface DatasetTrainingLabel {
@@ -348,6 +332,8 @@ export interface DatasetTrainingLabel {
   /** Which viewport image this bbox is relative to when multi-viewport data exists */
   viewport_index?: number;
   bbox_source?: 'dom' | 'vlm';
+  /** Journey labels: how the label is backed (proven / grounded / claim / instrument). */
+  verification?: string;
   model?: string;
   /** True only for human-accepted verified_labels */
   ground_truth: boolean;
@@ -434,6 +420,7 @@ export function collectTrainingLabels(entry: DatasetEntry): DatasetTrainingLabel
         region: bboxToRegion(a.bbox),
         viewport_index: a.viewportIndex,
         bbox_source: a.bboxSource,
+        verification: a.verification,
         model: a.model,
         ground_truth: false,
         label_source: 'auto' as const,
@@ -458,6 +445,7 @@ export function collectTrainingLabels(entry: DatasetEntry): DatasetTrainingLabel
           region: bboxToRegion(a.bbox),
           viewport_index: a.viewportIndex ?? vIdx,
           bbox_source: a.bboxSource,
+          verification: a.verification,
           model: a.model,
           ground_truth: false,
           label_source: 'viewport' as const,

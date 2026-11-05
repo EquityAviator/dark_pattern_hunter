@@ -9,8 +9,18 @@
  *   3. Vision-model detections on the captured milestone screenshots.
  */
 
-import { Alert, Card, Empty, Image, Progress, Space, Table, Tag, Typography } from 'antd';
-import type { CaptureDetection, JourneyFinding, JourneyRecord, LedgerRow } from '@darkpatternhunter/agent';
+import { Alert, Card, Empty, Image, Progress, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import type { CaptureDetection, ClaimStatus, JourneyFinding, JourneyRecord, LedgerRow } from '@darkpatternhunter/agent';
+
+/** Proven-vs-claimed status of a vision detection (verify.ts). */
+const CHECK: Record<ClaimStatus, { label: string; color: string; order: number }> = {
+  proven: { label: 'Proven', color: 'red', order: 0 },
+  grounded: { label: 'Located on page', color: 'orange', order: 1 },
+  claim: { label: 'Model claim', color: 'gold', order: 2 },
+  unsupported: { label: 'Not found on page', color: 'default', order: 3 },
+  'ruled-out': { label: 'Ruled out', color: 'default', order: 4 },
+};
+const counts = (d: CaptureDetection) => d.check?.status !== 'ruled-out' && d.check?.status !== 'unsupported';
 
 const { Text, Paragraph } = Typography;
 
@@ -95,7 +105,8 @@ function DetectionThumb({ record, d }: { record: JourneyRecord; d: CaptureDetect
             top: d.bbox.y * scale,
             width: Math.max(4, d.bbox.width * scale),
             height: Math.max(4, d.bbox.height * scale),
-            border: '2px solid #ff4d4f',
+            // Solid: boxed from the page element; dashed: the model's own box.
+            border: `2px ${d.bboxSource === 'dom' ? 'solid' : 'dashed'} ${d.check?.status === 'ruled-out' ? '#bfbfbf' : '#ff4d4f'}`,
             pointerEvents: 'none',
           }}
         />
@@ -114,7 +125,11 @@ export function JourneyResults({ record }: { record: JourneyRecord }) {
   if (!finished) return null;
 
   const visionTotal = Math.min(8, shots);
-  const nothing = !findings.length && !(vision?.detections.length ?? 0) && !record.analysing;
+  const detections = [...(vision?.detections ?? [])].sort(
+    (a, b) => (CHECK[a.check?.status ?? 'claim'].order - CHECK[b.check?.status ?? 'claim'].order) || b.confidence - a.confidence,
+  );
+  const found = findings.length + detections.filter(counts).length;
+  const nothing = !findings.length && !detections.length && !record.analysing;
 
   return (
     <Card
@@ -122,9 +137,7 @@ export function JourneyResults({ record }: { record: JourneyRecord }) {
       title={
         <Space>
           <span>Results</span>
-          <Tag color={findings.length + (vision?.detections.length ?? 0) ? 'red' : 'green'}>
-            {findings.length + (vision?.detections.length ?? 0)} found
-          </Tag>
+          <Tag color={found ? 'red' : 'green'}>{found} found</Tag>
           {record.analysing && <Text type="secondary" style={{ fontSize: 12 }}>analysing…</Text>}
         </Space>
       }
@@ -159,7 +172,7 @@ export function JourneyResults({ record }: { record: JourneyRecord }) {
         )}
 
         <Text strong style={{ fontSize: 12 }}>
-          On captured pages ({vision?.detections.length ?? 0})
+          On captured pages ({detections.filter(counts).length})
         </Text>
         {vision?.status === 'running' && (
           <Progress
@@ -176,18 +189,30 @@ export function JourneyResults({ record }: { record: JourneyRecord }) {
             message={vision.message}
           />
         )}
-        {vision?.detections.map((d, i) => (
-          <Card key={i} size="small" styles={{ body: { padding: 10 } }}>
+        {detections.map((d, i) => (
+          <Card key={i} size="small" styles={{ body: { padding: 10 } }} style={counts(d) ? undefined : { opacity: 0.55 }}>
             <div style={{ display: 'flex', gap: 8 }}>
               <DetectionThumb record={record} d={d} />
               <Space direction="vertical" size={2} style={{ minWidth: 0 }}>
                 <Space wrap size={4}>
                   <Tag color="volcano">{d.category}</Tag>
+                  {d.check && (
+                    <Tooltip title={d.check.reason}>
+                      <Tag color={CHECK[d.check.status].color} style={{ cursor: 'help' }}>
+                        {CHECK[d.check.status].label}
+                      </Tag>
+                    </Tooltip>
+                  )}
                   <Text type="secondary" style={{ fontSize: 11 }}>
                     {Math.round(d.confidence * 100)}% · step {d.stepIndex + 1}
                   </Text>
                 </Space>
                 <Text style={{ fontSize: 12 }}>{d.description}</Text>
+                {d.check && (d.check.status === 'proven' || d.check.status === 'ruled-out') && (
+                  <Text type="secondary" style={{ fontSize: 11 }}>
+                    {d.check.reason}
+                  </Text>
+                )}
                 {d.evidence && (
                   <Text type="secondary" style={{ fontSize: 11 }}>
                     “{d.evidence}”
