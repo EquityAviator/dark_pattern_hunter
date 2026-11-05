@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "target": "ES2022",
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts", "../agent/src/**/*.d.ts"]
+}

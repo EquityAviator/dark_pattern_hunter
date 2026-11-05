@@ -69,6 +69,10 @@ export interface EvidenceTextBlock {
 	pageRect: EvidenceRect
 	/** The block is position: fixed / sticky (stays put while the page scrolls). */
 	fixed?: boolean
+	/** Computed font size (CSS px). */
+	fontPx?: number
+	/** WCAG contrast ratio of the text against its background (1–21). */
+	contrast?: number
 }
 
 export interface EvidenceSnapshot {
@@ -228,12 +232,19 @@ function findOverlays(): EvidenceOverlay[] {
 		const text = cleanText(el.innerText, 300)
 		if (!text) continue
 		const closeControls = Array.from(
-			el.querySelectorAll<HTMLElement>('button, [role="button"], a, [aria-label]')
+			el.querySelectorAll<HTMLElement>(
+				// Icon-only closes are often a <span>/<i>/<svg> with a "close" class and no text.
+				'button, [role="button"], a, [aria-label], [class*="close" i], [id*="close" i], [data-dismiss], [class*="dismiss" i]'
+			)
 		)
 			.filter((c) => {
 				const label = `${c.innerText || ''} ${c.getAttribute('aria-label') || ''}`.trim()
-				return CLOSE_TEXT.test(label) || /close|dismiss/i.test(c.getAttribute('aria-label') || '')
+				const hook = `${c.getAttribute('class') || ''} ${c.id || ''}`
+				const iconOnly = !(c.innerText || '').trim() && /(^|[\s_-])(close|dismiss)([\s_-]|$)|close-?(btn|button|icon)/i.test(hook)
+				return CLOSE_TEXT.test(label) || /close|dismiss/i.test(c.getAttribute('aria-label') || '') || iconOnly
 			})
+			// A close icon nested in a close button would be counted twice.
+			.filter((c, _i, all) => !all.some((o) => o !== c && o.contains(c)))
 			.slice(0, 5)
 			.map((c) => {
 				const cr = c.getBoundingClientRect()
@@ -266,6 +277,44 @@ function isFixed(el: Element): boolean {
 	return false
 }
 
+function parseRgb(css: string): [number, number, number, number] | null {
+	const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/.exec(css)
+	if (!m) return null
+	const a = m[4] === undefined ? 1 : m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4])
+	return [Number(m[1]), Number(m[2]), Number(m[3]), a]
+}
+
+function luminance([r, g, b]: [number, number, number, number]): number {
+	const lin = (c: number) => {
+		const s = c / 255
+		return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+	}
+	return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** Text colour against the first opaque background behind it (white if none). */
+function contrastRatio(el: Element): number | undefined {
+	const fg = parseRgb(window.getComputedStyle(el).color)
+	if (!fg) return undefined
+	let bg: [number, number, number, number] = [255, 255, 255, 1]
+	for (let e: Element | null = el; e; e = e.parentElement) {
+		const c = parseRgb(window.getComputedStyle(e).backgroundColor)
+		if (c && c[3] > 0.5) {
+			bg = c
+			break
+		}
+	}
+	// Semi-transparent text blends into the background.
+	const blended: [number, number, number, number] = [
+		fg[0] * fg[3] + bg[0] * (1 - fg[3]),
+		fg[1] * fg[3] + bg[1] * (1 - fg[3]),
+		fg[2] * fg[3] + bg[2] * (1 - fg[3]),
+		1,
+	]
+	const [hi, lo] = [luminance(blended), luminance(bg)].sort((a, b) => b - a)
+	return Math.round(((hi + 0.05) / (lo + 0.05)) * 10) / 10
+}
+
 /**
  * The tightest element around each visible text run, in document order.
  * Long containers (paragraphs of prose) are kept but cut; tiny or hidden
@@ -290,7 +339,15 @@ function collectTextBlocks(): EvidenceTextBlock[] {
 		const text = cleanText(el.innerText || el.textContent, MAX_BLOCK_CHARS)
 		if (!text) continue
 		const fixed = isFixed(el)
-		out.push({ text, pageRect: toPageRect(r), ...(fixed ? { fixed } : {}) })
+		const fontPx = Number.parseFloat(window.getComputedStyle(el).fontSize) || undefined
+		const contrast = contrastRatio(el)
+		out.push({
+			text,
+			pageRect: toPageRect(r),
+			...(fixed ? { fixed } : {}),
+			...(fontPx ? { fontPx: Math.round(fontPx * 10) / 10 } : {}),
+			...(contrast ? { contrast } : {}),
+		})
 	}
 	return out
 }

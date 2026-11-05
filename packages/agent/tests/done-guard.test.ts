@@ -14,6 +14,7 @@ import {
 	keepThinking,
 	planPromptBudget,
 	reviewDone,
+	isExpectedStop,
 	toAgentLLMConfig,
 } from '../src/journey'
 
@@ -31,6 +32,15 @@ describe('done guard', () => {
 		expect(msg).toMatch(/not finished/)
 		expect(msg).toMatch(/Add to Cart/)
 		expect(msg).toMatch(/payment page/)
+	})
+
+	it('names the element to click, with its index, when it is on the page', () => {
+		const msg = reviewDone(
+			CHECKOUT_JOURNEY,
+			ctx(['product'], { elements: [{ index: 3, text: 'Home' }, { index: 8, text: 'Add to Cart' }] })
+		)
+		expect(msg).toMatch(/click_element_by_index with index 8 \("Add to Cart"\)/)
+		expect(msg).toMatch(/not a way to report a step/)
 	})
 
 	it('accepts done at the stop point and at walls the script reports', () => {
@@ -183,5 +193,13 @@ describe('per-step thinking fallback', () => {
 	it('detects exhausted thinking', () => {
 		expect(isThinkingExhausted({ choices: [{ finish_reason: 'length', message: { content: '' } }] })).toBe(true)
 		expect(isThinkingExhausted({ choices: [{ finish_reason: 'stop', message: { content: 'hi' } }] })).toBe(false)
+	})
+})
+
+describe('expected stops', () => {
+	it('a report at a wall the script names is an expected end', () => {
+		expect(isExpectedStop(CHECKOUT_JOURNEY, ['checkout', 'login-gate'])).toBe(true)
+		expect(isExpectedStop(CHECKOUT_JOURNEY, ['payment'])).toBe(true)
+		expect(isExpectedStop(CHECKOUT_JOURNEY, ['product'])).toBe(false)
 	})
 })

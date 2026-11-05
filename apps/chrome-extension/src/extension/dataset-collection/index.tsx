@@ -63,6 +63,7 @@ import {
 import { filterByConfidence } from '../../utils/autoLabeling';
 import LabelReviewPanel from './LabelReviewPanel';
 import JourneyBatchCard from './JourneyBatchCard';
+import EvaluationCard from '../evaluation/EvaluationCard';
 import { cropImageFromBbox } from '../../utils/imageCrop';
 import {
   getSiteName,
@@ -2344,6 +2345,8 @@ export default function DatasetCollection() {
       </div>
 
       <JourneyBatchCard disabled={!readyState.isReady} onEntriesAdded={() => void loadEntries()} />
+
+      <EvaluationCard disabled={!readyState.isReady} />
 
       {crawlProgress && (
         <Card style={{ marginBottom: 16, border: '2px solid #ff4d4f', background: '#fff1f0' }}>

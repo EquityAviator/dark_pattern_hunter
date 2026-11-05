@@ -10,17 +10,18 @@
  */
 
 import { Alert, Card, Empty, Image, Progress, Space, Table, Tag, Tooltip, Typography } from 'antd';
-import type { CaptureDetection, ClaimStatus, JourneyFinding, JourneyRecord, LedgerRow } from '@darkpatternhunter/agent';
+import { type CaptureDetection, type ClaimStatus, type JourneyFinding, type JourneyRecord, type LedgerRow, isReported } from '@darkpatternhunter/agent';
 
 /** Proven-vs-claimed status of a vision detection (verify.ts). */
 const CHECK: Record<ClaimStatus, { label: string; color: string; order: number }> = {
   proven: { label: 'Proven', color: 'red', order: 0 },
   grounded: { label: 'Located on page', color: 'orange', order: 1 },
   claim: { label: 'Model claim', color: 'gold', order: 2 },
-  unsupported: { label: 'Not found on page', color: 'default', order: 3 },
-  'ruled-out': { label: 'Ruled out', color: 'default', order: 4 },
+  suspected: { label: 'Suspected', color: 'default', order: 3 },
+  unsupported: { label: 'Not found on page', color: 'default', order: 4 },
+  'ruled-out': { label: 'Ruled out', color: 'default', order: 5 },
 };
-const counts = (d: CaptureDetection) => d.check?.status !== 'ruled-out' && d.check?.status !== 'unsupported';
+const counts = (d: CaptureDetection) => isReported(d);
 
 const { Text, Paragraph } = Typography;
 
@@ -30,8 +31,11 @@ const INSTRUMENT_LABEL: Record<JourneyFinding['instrument'], string> = {
   'consent-defaults': 'Default settings',
   'popup-registry': 'Popup tracker',
   'step-counter': 'Step counter',
-  'gate-detector': 'Sign-in gate',
+  'gate-detector': 'Sign-in / phone gate',
   'timer-probe': 'Timer re-check',
+  legibility: 'Fine print & contrast',
+  'choice-prominence': 'Yes / no prominence',
+  'copy-cues': 'Wording cues',
 };
 
 function money(n: number | undefined, currency?: string): string {

@@ -17,6 +17,7 @@
     "@darkpatternhunter/dataset": "workspace:*",
     "@darkpatternhunter/detection": "workspace:*",
     "@darkpatternhunter/domain": "workspace:*",
+    "@darkpatternhunter/eval": "workspace:*",
     "@darkpatternhunter/inference": "workspace:*",
     "@darkpatternhunter/observation": "workspace:*",
     "@darkpatternhunter/page-controller": "workspace:*",

@@ -146,6 +146,16 @@ function groundFinding(
 		return out
 	}
 
+	// Page witnesses quote the text they measured: box the element or text block holding it.
+	if (finding.instrument === 'legibility' || finding.instrument === 'choice-prominence' || finding.instrument === 'copy-cues') {
+		const w = witness.trim()
+		const el = snap.elements.find((e) => e.text && e.text.trim() === w)
+		const block = snap.textBlocks?.find((b) => b.text.trim() === w) ?? snap.textBlocks?.find((b) => w.length >= 8 && b.text.includes(w))
+		if (el) addPageRect(el.pageRect)
+		else if (block) addPageRect(block.pageRect)
+		return out
+	}
+
 	if (finding.instrument === 'popup-registry') {
 		if (finding.category === 'Confirmshaming') {
 			const el = snap.elements.find((e) => e.text && e.text.trim() === witness.trim())
@@ -202,7 +212,7 @@ export function journeyToDatasetEntries(
 		for (const d of vision.filter((v: CaptureDetection) => v.stepIndex === step.index)) {
 			if (!d.bbox || d.confidence < minConfidence || !labelsPerShot[d.shotIndex]) continue
 			const status = d.check?.status
-			if (status === 'ruled-out' || status === 'unsupported') continue
+			if (status === 'ruled-out' || status === 'unsupported' || status === 'suspected') continue
 			visionLabels.push({
 				category: d.category,
 				bbox: toPixelBox(d.bbox),

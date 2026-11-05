@@ -1,0 +1,26 @@
+{
+  "name": "@darkpatternhunter/eval-lab",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Evaluation lab: an invented local shop with planted dark patterns and ground truth (Phase 5)",
+  "scripts": {
+    "start": "node src/server.ts",
+    "build": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest --run",
+    "scripted": "node scripts/run-scripted.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^18.0.0",
+    "typescript": "^5.8.3",
+    "vitest": "3.0.5",
+    "esbuild": "0.25.12",
+    "playwright": "1.44.1"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@darkpatternhunter/domain": "workspace:*",
+    "@darkpatternhunter/eval": "workspace:*",
+    "@darkpatternhunter/inference": "workspace:*"
+  }
+}

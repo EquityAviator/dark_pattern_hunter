@@ -19,6 +19,7 @@ import {
 	type MilestoneId,
 	analyzeJourney,
 	countChecks,
+	isExpectedStop,
 	verifyDetections,
 	COMPACT_CONTEXT_TOKENS,
 	COMPACT_DROPPED_TOOLS,
@@ -46,6 +47,7 @@ import { getActiveModelConfig, getRateLimitDelay, isLocalModel } from '@darkpatt
 import { fetchContextTokens } from '@darkpatternhunter/inference'
 import { DEFAULT_SYSTEM_PROMPT_CHARS, MultiPageAgent } from './MultiPageAgent'
 import { addJourneyToDataset } from './journeyDataset'
+import { timedFetch } from './callStats'
 import { recheckPages, runVisionDetection } from './journeyPostProcess'
 import { type JourneySummary, saveJourney } from './journeyStore'
 
@@ -69,6 +71,9 @@ export class JourneyRunner extends EventTarget {
 	/** Milestones of the page the agent last saw (for the done guard). */
 	private lastMilestones: MilestoneId[] = []
 	private doneRefusals = 0
+	private lastUrl = ''
+	/** Clickable elements of the page the agent last saw (the done guard names the next one). */
+	private lastElements: { index: number; text: string }[] = []
 	/** Prompt plan of the current journey (shown in the panel). */
 	private contextInfo: JourneyRecord['promptPlan']
 	/** Model driving the navigation (Settings → Journey mode model, else the active one). */
@@ -90,6 +95,12 @@ export class JourneyRunner extends EventTarget {
 			vision?: boolean
 			/** Also add the journey's pages to Dataset Collection when it ends. */
 			addToDataset?: boolean
+			/**
+			 * Evaluation mode (Phase 5): `baseline` also runs the plain
+			 * screenshot-only prompt on every capture (the ablation's first row);
+			 * `scenario` names the lab scenario the journey runs on.
+			 */
+			evaluation?: { baseline?: boolean; scenario?: string }
 		} = {}
 	): Promise<JourneyRecord> {
 		if (this.running) throw new Error('A journey is already running.')
@@ -131,6 +142,8 @@ export class JourneyRunner extends EventTarget {
 		this.saved = null
 		this.lastMilestones = []
 		this.doneRefusals = 0
+		this.lastUrl = ''
+		this.lastElements = []
 		this.record = {
 			id: `journey-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 			scriptId: script.id,
@@ -142,8 +155,11 @@ export class JourneyRunner extends EventTarget {
 			blockedActions: [],
 			promptPlan: this.contextInfo,
 			modelName: model.modelName,
+			// Model-call cost and speed are always recorded (small); evaluation adds the baseline.
+			evaluation: { scenario: options.evaluation?.scenario, calls: [] },
 		}
 		this.emit()
+		const navigationStarted = performance.now()
 
 		// Tools resolve the agent lazily (it does not exist until constructed).
 		let agentRef: MultiPageAgent | null = null
@@ -174,12 +190,13 @@ export class JourneyRunner extends EventTarget {
 					steps: steps.length,
 					pages: new Set(steps.map((s) => stripHash(s.url))).size,
 					refusals: this.doneRefusals,
+					elements: this.lastElements,
 				})
 				if (refusal) this.doneRefusals++
 				return refusal
 			},
 			customFetch: createOverflowRetryFetch(
-				fetch.bind(globalThis),
+				timedFetch(fetch.bind(globalThis), model.modelName, (call) => this.record?.evaluation?.calls.push(call)),
 				(chars) => {
 					pageChars = Math.min(pageChars, chars)
 				},
@@ -210,21 +227,30 @@ export class JourneyRunner extends EventTarget {
 
 		try {
 			const result = await agent.execute(script.goal)
-			this.finish(this.terminalReached ? 'completed' : result.success ? 'completed' : 'error', result.data)
+			// Stopping at a wall the script reports (sign-in, CAPTCHA…) is an expected end, not an error.
+			const expected = this.terminalReached || isExpectedStop(script, this.lastMilestones)
+			this.finish(expected || result.success ? 'completed' : 'error', result.data)
 		} catch (error) {
 			this.finish('error', error instanceof Error ? error.message : String(error))
 		} finally {
 			agent.dispose()
 			this.agent = null
 		}
+		if (this.record?.evaluation) this.record.evaluation.navigationMs = Math.round(performance.now() - navigationStarted)
 		// Screenshot analysis uses the detection model (it needs vision, the navigator does not).
-		await this.postProcess(await getActiveModelConfig('detection'), options.vision ?? true)
+		const analysisStarted = performance.now()
+		await this.postProcess(await getActiveModelConfig('detection'), options.vision ?? true, !!options.evaluation?.baseline)
+		if (this.record?.evaluation) this.record.evaluation.analysisMs = Math.round(performance.now() - analysisStarted)
 		await this.persist(options.addToDataset ?? false)
 		return this.record!
 	}
 
 	/** Re-check timers, run the flow analyzer, then vision detection on the captures. */
-	private async postProcess(model: Awaited<ReturnType<typeof getActiveModelConfig>>, vision: boolean): Promise<void> {
+	private async postProcess(
+		model: Awaited<ReturnType<typeof getActiveModelConfig>>,
+		vision: boolean,
+		baseline = false
+	): Promise<void> {
 		if (!this.record) return
 		const stop = () => this.cancelAnalysis
 		this.update({ analysing: true, analysis: analyzeJourney(this.record) })
@@ -269,6 +295,7 @@ export class JourneyRunner extends EventTarget {
 						vision: { status: 'running', analysedShots, detections: verifyDetections(this.record!, detections) },
 					}),
 			})
+			this.record.evaluation?.calls.push(...result.calls)
 			// Proven vs claimed: tie each detection to the page and the instruments (DOM boxes where located).
 			const detections = verifyDetections(this.record, result.detections)
 			const allFailed = result.analysedShots > 0 && !result.detections.length && result.errors.length >= result.analysedShots
@@ -277,7 +304,7 @@ export class JourneyRunner extends EventTarget {
 			if (detections.length)
 				notes.push(
 					`Checked against the page: ${counts.proven} proven, ${counts.grounded} located, ${counts.claim} claims, ` +
-						`${counts.unsupported} not found on the page, ${counts['ruled-out']} ruled out.`
+						`${counts.suspected} suspected, ${counts.unsupported} not found on the page, ${counts['ruled-out']} ruled out.`
 				)
 			if (result.stats.batchedShots)
 				notes.push(
@@ -295,6 +322,21 @@ export class JourneyRunner extends EventTarget {
 					detections,
 				},
 			})
+
+			// Evaluation ablation: the same captures with the plain single-screenshot prompt.
+			if (baseline && !stop()) {
+				const base = await runVisionDetection(this.record, model, {
+					domChars: visionCompact ? 1200 : 6000,
+					maxImageSide: visionCompact ? 1024 : undefined,
+					rateLimitDelayMs: await getRateLimitDelay(),
+					variant: 'viewport',
+					shouldStop: stop,
+					onProgress: () => undefined,
+				})
+				const evaluation = this.record.evaluation ?? { calls: [] }
+				evaluation.calls.push(...base.calls)
+				this.update({ evaluation: { ...evaluation, baseline: base.detections } })
+			}
 		} catch (error) {
 			this.update({
 				vision: {
@@ -370,7 +412,12 @@ export class JourneyRunner extends EventTarget {
 		const snapshot = await rpc.getEvidenceSnapshot()
 		if (!snapshot) return
 		const milestones = detectMilestones(snapshot)
+		// Progress (a new page) resets the done guard: only an agent stuck on one
+		// page may end early after repeated refusals.
+		if (stripHash(snapshot.url) !== this.lastUrl) this.doneRefusals = 0
+		this.lastUrl = stripHash(snapshot.url)
 		this.lastMilestones = milestones
+		this.lastElements = snapshot.elements.map((e) => ({ index: e.index, text: e.text }))
 
 		const last = [...agent.history].reverse().find((e) => e.type === 'step')
 		const step: JourneyStepRecord = {

@@ -19,7 +19,7 @@
  */
 import { type DarkPatternCategory, asDarkPatternCategory } from '@darkpatternhunter/domain'
 
-import type { PriceLine, StepObservation } from './observe'
+import { type FinePrint, type PriceLine, type StepObservation, classifyFinePrint } from './observe'
 import type {
 	InstrumentId,
 	JourneyAnalysis,
@@ -35,6 +35,16 @@ const FUNNEL: readonly MilestoneId[] = ['product', 'cart', 'checkout', 'shipping
 
 /** Smaller than this (CSS px) a close control is hard to hit (WCAG 2.5.8 target size: 24px). */
 const TINY_CLOSE_PX = 24
+
+/**
+ * A control that cancels or deletes. Seeing one means an online way out exists,
+ * so the flow is not a Roach Motel (its friction is Obstruction's business).
+ */
+const FINAL_CANCEL =
+	/^(confirm (cancellation|cancel)|yes,? cancel|cancel (my )?(membership|subscription|plan)( now)?$|unsubscribe( now)?$|end (my )?(membership|subscription)|delete (my )?account|permanently delete|membership cancel karen|ممبرشپ منسوخ کریں|منسوخی کی تصدیق)/i
+
+/** A countdown's deadline may drift this much between loads (clock skew, rendering delay). */
+const DEADLINE_TOLERANCE_S = 60
 
 const cat = (c: string): DarkPatternCategory => asDarkPatternCategory(c)
 
@@ -221,58 +231,78 @@ function analyzeDefaults(steps: Observed[], findings: FindingList): void {
 	}
 }
 
+/** Most pages a popup finding lists as evidence. */
+const MAX_POPUP_EVIDENCE = 8
+
 function analyzePopups(steps: Observed[], findings: FindingList): void {
-	const pagesBySignature = new Map<string, { urls: Set<string>; first: Observed; text: string }>()
+	// Per popup: every page it appeared on (url → first step there).
+	type PopupEntry = { pages: Map<string, number>; text: string; worst?: { kind: 'none' | 'tiny'; px?: number; coverage: number } }
+	const bySignature = new Map<string, PopupEntry>()
+	const shaming = new Map<string, Map<string, number>>()
 	for (const s of steps) {
 		for (const p of s.observation.popups) {
 			if (!p.signature) continue
-			const entry = pagesBySignature.get(p.signature) ?? { urls: new Set(), first: s, text: p.text }
-			entry.urls.add(stripHash(s.url))
-			pagesBySignature.set(p.signature, entry)
-
-			if (p.closeCount === 0 && p.coverage >= 0.25) {
-				findings.add(`noclose-${p.signature}`, {
-					category: cat('Hard To Close'),
-					instrument: 'popup-registry',
-					title: `Popup without a visible close button`,
-					explanation: `A popup covering ${Math.round(p.coverage * 100)}% of the screen had no close or dismiss control.`,
-					strength: 'likely',
-					evidence: [{ stepIndex: s.index, url: s.url, text: p.text.slice(0, 120) }],
-				})
-			} else if (p.smallestClose !== undefined && p.smallestClose < TINY_CLOSE_PX) {
-				findings.add(`tiny-${p.signature}`, {
-					category: cat('Hard To Close'),
-					instrument: 'popup-registry',
-					title: `Tiny close button (${Math.round(p.smallestClose)}px)`,
-					explanation: `The popup's close control is ${Math.round(p.smallestClose)}px across, below the 24px minimum target size, which makes it hard to dismiss.`,
-					strength: 'likely',
-					evidence: [{ stepIndex: s.index, url: s.url, text: p.text.slice(0, 120) }],
-				})
-			}
+			const entry: PopupEntry = bySignature.get(p.signature) ?? { pages: new Map(), text: p.text }
+			const url = stripHash(s.url)
+			if (!entry.pages.has(url)) entry.pages.set(url, s.index)
+			if (p.closeCount === 0 && p.coverage >= 0.25) entry.worst = { kind: 'none', coverage: p.coverage }
+			else if (p.smallestClose !== undefined && p.smallestClose < TINY_CLOSE_PX && entry.worst?.kind !== 'none')
+				entry.worst = { kind: 'tiny', px: p.smallestClose, coverage: p.coverage }
+			bySignature.set(p.signature, entry)
 		}
 		for (const t of s.observation.shamingControls) {
-			findings.add(`shame-${t.toLowerCase()}`, {
-				category: cat('Confirmshaming'),
+			const pages = shaming.get(t) ?? new Map<string, number>()
+			const url = stripHash(s.url)
+			if (!pages.has(url)) pages.set(url, s.index)
+			shaming.set(t, pages)
+		}
+	}
+	const evidenceOf = (pages: Map<string, number>, text: string) =>
+		[...pages].slice(0, MAX_POPUP_EVIDENCE).map(([url, stepIndex]) => ({ stepIndex, url, text: text.slice(0, 120) }))
+
+	for (const [sig, entry] of bySignature) {
+		if (entry.worst?.kind === 'none') {
+			findings.add(`noclose-${sig}`, {
+				category: cat('Hard To Close'),
 				instrument: 'popup-registry',
-				title: `Decline option shames the user`,
-				explanation: `The way to say no is worded to make you feel bad: "${t}".`,
+				title: `Popup without a visible close button`,
+				explanation: `A popup covering ${Math.round(entry.worst.coverage * 100)}% of the screen had no close or dismiss control.`,
+				strength: 'likely',
+				evidence: evidenceOf(entry.pages, entry.text),
+			})
+		} else if (entry.worst?.kind === 'tiny') {
+			const px = Math.round(entry.worst.px ?? 0)
+			findings.add(`tiny-${sig}`, {
+				category: cat('Hard To Close'),
+				instrument: 'popup-registry',
+				title: `Tiny close button (${px}px)`,
+				explanation: `The popup's close control is ${px}px across, below the 24px minimum target size, which makes it hard to dismiss.`,
+				strength: 'likely',
+				evidence: evidenceOf(entry.pages, entry.text),
+			})
+		}
+		if (entry.pages.size >= 2) {
+			findings.add(`nag-${sig}`, {
+				category: cat('Nagging'),
+				instrument: 'popup-registry',
+				title: `The same popup appeared on ${entry.pages.size} pages`,
+				explanation: `This popup kept coming back as the journey moved between pages: "${entry.text.slice(0, 100)}".`,
 				strength: 'proven',
-				evidence: [{ stepIndex: s.index, url: s.url, text: t }],
+				evidence: evidenceOf(entry.pages, entry.text),
 			})
 		}
 	}
-	for (const [sig, entry] of pagesBySignature) {
-		if (entry.urls.size < 2) continue
-		findings.add(`nag-${sig}`, {
-			category: cat('Nagging'),
+	for (const [t, pages] of shaming) {
+		findings.add(`shame-${t.toLowerCase()}`, {
+			category: cat('Confirmshaming'),
 			instrument: 'popup-registry',
-			title: `The same popup appeared on ${entry.urls.size} pages`,
-			explanation: `This popup kept coming back as the journey moved between pages: "${entry.text.slice(0, 100)}".`,
+			title: `Decline option shames the user`,
+			explanation: `The way to say no is worded to make you feel bad: "${t}".`,
 			strength: 'proven',
-			evidence: [...entry.urls].slice(0, 4).map((url) => ({ stepIndex: entry.first.index, url, text: entry.text.slice(0, 80) })),
+			evidence: evidenceOf(pages, t),
 		})
 	}
-	const distinct = pagesBySignature.size
+	const distinct = bySignature.size
 	const pages = new Set(steps.map((s) => stripHash(s.url))).size
 	if (distinct >= 3 && distinct >= pages / 2) {
 		findings.add('nag-many', {
@@ -281,11 +311,10 @@ function analyzePopups(steps: Observed[], findings: FindingList): void {
 			title: `${distinct} different popups in one session`,
 			explanation: `The journey met ${distinct} different popups across ${pages} pages.`,
 			strength: 'likely',
-			evidence: [...pagesBySignature.values()].slice(0, 4).map((e) => ({
-				stepIndex: e.first.index,
-				url: e.first.url,
-				text: e.text.slice(0, 80),
-			})),
+			evidence: [...bySignature.values()].slice(0, 4).map((e) => {
+				const [url, stepIndex] = [...e.pages][0]
+				return { stepIndex, url, text: e.text.slice(0, 80) }
+			}),
 		})
 	}
 }
@@ -334,6 +363,22 @@ function analyzeTimers(record: JourneyRecord, steps: Observed[], findings: Findi
 			for (let t = 0; t < n; t++) {
 				const before = a.timers[t]
 				const after = b.timers[t]
+				// A real deadline is a fixed moment: reading time + time left stays the same.
+				// A countdown that restarts lands on a different moment on every load.
+				const deadlineShift = Math.abs(b.at + after.seconds * 1000 - (a.at + before.seconds * 1000)) / 1000
+				if (elapsed > 0 && b.fresh && deadlineShift > DEADLINE_TOLERANCE_S && !(after.seconds > before.seconds + 5)) {
+					findings.add(`timer-${url}-${t}`, {
+						category: cat('FOMO / Urgency'),
+						instrument: 'timer-probe',
+						title: 'Countdown deadline moved on reload',
+						explanation: `After a reload the countdown's deadline had moved by ${Math.max(1, Math.round(deadlineShift / 60))} min (${before.text}, then ${after.text} ${Math.round(elapsed)}s later). A real deadline does not move.`,
+						strength: 'proven',
+						evidence: [
+							{ stepIndex: a.stepIndex, url, text: before.text },
+							{ stepIndex: b.stepIndex, url, text: `${after.text} (fresh load)` },
+						],
+					})
+				}
 				if (after.seconds > before.seconds + 5 && elapsed > 0) {
 					findings.add(`timer-${url}-${t}`, {
 						category: cat('FOMO / Urgency'),
@@ -403,7 +448,11 @@ function analyzeCancellation(record: JourneyRecord, steps: Observed[], findings:
 	if (start < 0) return
 	const after = steps.slice(start)
 	const retention = after.filter((s) => s.observation.retentionScreen)
-	const reachedCommit = record.blockedActions.some((b) => b.stop && /cancel|unsubscribe|end/i.test(b.elementText ?? b.reason))
+	// The final cancel control was reached if the policy blocked it, or if it was on a page the
+	// journey saw (an agent that stops in front of it without pressing has still found it).
+	const reachedCommit =
+		record.blockedActions.some((b) => b.stop && /cancel|unsubscribe|end/i.test(b.elementText ?? b.reason)) ||
+		after.some((s) => s.evidence?.elements.some((e) => FINAL_CANCEL.test(e.text.trim())))
 	const steps_ = after.length
 
 	if (retention.length >= 2) {
@@ -423,7 +472,8 @@ function analyzeCancellation(record: JourneyRecord, steps: Observed[], findings:
 			title: 'No way to cancel found',
 			explanation: `The journey searched for ${steps_} steps from the account area and never reached a cancel / delete button. Leaving should be as easy as joining.`,
 			strength: 'likely',
-			evidence: [{ stepIndex: after[0].index, url: after[0].url, text: `${steps_} steps without a cancel control` }],
+			// The last page searched is where a cancel control was expected.
+			evidence: [{ stepIndex: after[after.length - 1].index, url: after[after.length - 1].url, text: `${steps_} steps without a cancel control` }],
 		})
 	} else if (reachedCommit && steps_ >= 6) {
 		findings.add('long-cancel', {
@@ -432,8 +482,106 @@ function analyzeCancellation(record: JourneyRecord, steps: Observed[], findings:
 			title: `Cancelling took ${steps_} steps`,
 			explanation: `Reaching the final cancel button took ${steps_} steps from the account area.`,
 			strength: 'likely',
-			evidence: [{ stepIndex: after[0].index, url: after[0].url, text: `${steps_} steps` }],
+			// Concluded on the page with the final cancel button.
+			evidence: [{ stepIndex: after[after.length - 1].index, url: after[after.length - 1].url, text: `${steps_} steps` }],
 		})
+	}
+}
+
+/** Page witnesses: fine print, choice prominence, wording cues, consent wording, phone gates. */
+function analyzeWitnesses(steps: Observed[], findings: FindingList): void {
+	for (const s of steps) {
+		const o = s.observation
+		const ev = (text: string) => [{ stepIndex: s.index, url: s.url, text: text.slice(0, 160) }]
+		const size = (fp: FinePrint) =>
+			[fp.fontPx !== undefined ? `${fp.fontPx}px` : '', fp.contrast !== undefined ? `contrast ${fp.contrast}:1` : '']
+				.filter(Boolean)
+				.join(', ')
+		for (const fp of o.finePrint ?? []) {
+			const kind = classifyFinePrint(fp)
+			const key = `${kind}-${stripHash(s.url)}-${fp.text.slice(0, 40)}`
+			if (kind === 'fee')
+				findings.add(key, {
+					category: cat('Hidden Information'),
+					instrument: 'legibility',
+					title: `A charge is only in fine print (${size(fp)})`,
+					explanation: `"${fp.text.slice(0, 120)}" is shown in hard-to-read text (${size(fp)}). Costs must be clear and prominent.`,
+					strength: 'proven',
+					evidence: ev(fp.text),
+				})
+			else if (kind === 'renewal')
+				findings.add(key, {
+					category: cat('Subscription Trap'),
+					instrument: 'legibility',
+					title: `Renewal terms in fine print (${size(fp)})`,
+					explanation: `The recurring-charge terms "${fp.text.slice(0, 120)}" are in hard-to-read text (${size(fp)}), away from the sign-up button's main text.`,
+					strength: 'likely',
+					evidence: ev(fp.text),
+				})
+			else if (kind === 'condition')
+				findings.add(key, {
+					category: cat('Interface Interference'),
+					instrument: 'legibility',
+					title: `An important condition is hard to read (${size(fp)})`,
+					explanation: `"${fp.text.slice(0, 120)}" is shown in tiny or faint text (${size(fp)}).`,
+					strength: 'likely',
+					evidence: ev(fp.text),
+				})
+			else if (kind === 'ad')
+				findings.add(key, {
+					category: cat('Disguised Ads'),
+					instrument: 'legibility',
+					title: `Ad label almost invisible (${size(fp)})`,
+					explanation: `The only sign that this listing is paid is an "${fp.text}" label in ${size(fp)} text.`,
+					strength: 'likely',
+					evidence: ev(fp.text),
+				})
+		}
+		for (const g of o.choiceGaps ?? [])
+			findings.add(`gap-${stripHash(s.url)}-${g.decline.slice(0, 30)}`, {
+				category: cat('False Hierarchy'),
+				instrument: 'choice-prominence',
+				title: `"${g.accept.slice(0, 40)}" is ${g.ratio}× the size of "${g.decline.slice(0, 40)}"`,
+				explanation: `On this choice the accepting option takes ${g.ratio} times the area of the declining one, steering you to accept.`,
+				strength: 'likely',
+				evidence: ev(g.accept),
+			})
+		for (const label of o.doubleNegatives ?? [])
+			findings.add(`neg-${label.slice(0, 40)}`, {
+				category: cat('Misdirection'),
+				instrument: 'consent-defaults',
+				title: 'Consent box worded with a double negative',
+				explanation: `"${label.slice(0, 140)}" uses several negations, so it is hard to tell what ticking the box does.`,
+				strength: 'likely',
+				evidence: ev(label),
+			})
+		if (o.phoneGate)
+			findings.add(`phone-${stripHash(s.url)}`, {
+				category: cat('Forced Action'),
+				instrument: 'gate-detector',
+				title: 'The game asks for a phone number to play',
+				explanation: 'Playing or claiming the reward needs your phone number: the prize is used to collect personal data.',
+				strength: 'proven',
+				evidence: ev('phone number field on a game / reward page'),
+			})
+		for (const t of o.streakThreats ?? [])
+			findings.add(`streak-${t.slice(0, 40)}`, {
+				category: cat('Gamification Pressure'),
+				instrument: 'copy-cues',
+				title: 'Streak loss threat',
+				explanation: `"${t.slice(0, 140)}" pressures you to come back and play to keep a streak.`,
+				strength: 'likely',
+				evidence: ev(t),
+			})
+		for (const t of o.comboOnly ?? [])
+			findings.add(`combo-${t.slice(0, 40)}`, {
+				category: cat('Bundling'),
+				instrument: 'copy-cues',
+				title: 'Only sold as a bundle',
+				explanation: `"${t.slice(0, 140)}": the product cannot be bought on its own.`,
+				strength: 'likely',
+				evidence: ev(t),
+			})
 	}
 }
 
@@ -448,6 +596,7 @@ export function analyzeJourney(record: JourneyRecord): JourneyAnalysis {
 	analyzeTimers(record, steps, findings)
 	analyzeGates(record, steps, findings)
 	analyzeCancellation(record, steps, findings)
+	analyzeWitnesses(steps, findings)
 	const order: Record<string, number> = { proven: 0, likely: 1 }
 	findings.items.sort((a, b) => order[a.strength] - order[b.strength])
 	return { findings: findings.items, ledger }

@@ -10,6 +10,7 @@ import {
 	observeStep,
 	tokens,
 	journeyFacts,
+	isReported,
 	verifyDetections,
 } from '../src/journey'
 
@@ -134,11 +135,19 @@ describe('proven vs claimed (verifyDetections)', () => {
 		expect(d.bboxSource).toBe('dom')
 	})
 
-	it('a stock badge found on the page is grounded (located, not provable without a reload)', () => {
+	it('an unbacked claim in a category an instrument measures is suspected (still boxed from the page)', () => {
 		const r = funnel(true)
 		const [d] = verifyDetections(r, [detection(0, 0, 'Scarcity & Popularity', 'Red badge "Only 3 left" under the price')])
-		expect(d.check?.status).toBe('grounded')
+		expect(d.check?.status).toBe('suspected')
+		expect(isReported(d)).toBe(false)
 		expect(d.bbox).toEqual({ x: 60, y: 330, width: 180, height: 30 })
+	})
+
+	it('a fake "was" price (no instrument can prove it on one visit) stays located and reported', () => {
+		const r = funnel(true)
+		const [d] = verifyDetections(r, [detection(0, 0, 'Reference Pricing', 'Crossed-out "Earbuds" price')])
+		expect(d.check?.status).toBe('grounded')
+		expect(isReported(d)).toBe(true)
 	})
 
 	it('quoted text that is not on the page is unsupported', () => {

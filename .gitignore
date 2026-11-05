@@ -152,3 +152,4 @@ dataset-collector/logs/
 
 # TS incremental build info
 *.tsbuildinfo
+eval-results/

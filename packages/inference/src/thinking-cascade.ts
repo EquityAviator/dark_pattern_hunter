@@ -47,6 +47,8 @@ export interface CascadeResult {
   readonly noThinkBatches: number;
   /** Batches that failed for another reason (their categories are missing). */
   readonly failedBatches: readonly string[];
+  /** Token usage summed over the calls that answered (calls that failed report none). */
+  readonly usage: { readonly calls: number; readonly promptTokens: number; readonly completionTokens: number };
 }
 
 function batchTaxonomy(
@@ -61,10 +63,18 @@ export async function detectKeepingThinking(
   request: DetectionRequest,
 ): Promise<CascadeResult> {
   const taxonomy = request.taxonomy.length ? request.taxonomy : TAXONOMY_ENTRIES;
+  const usage = { calls: 0, promptTokens: 0, completionTokens: 0 };
+  const count = (r: { usage?: { promptTokens: number; completionTokens: number } }) => {
+    usage.calls++;
+    usage.promptTokens += r.usage?.promptTokens ?? 0;
+    usage.completionTokens += r.usage?.completionTokens ?? 0;
+  };
   try {
     const full = await service.detect({ ...request, taxonomy, thinkingFallback: 'none' });
-    return { detections: full.detections, mode: 'full', noThinkBatches: 0, failedBatches: [] };
+    count(full);
+    return { detections: full.detections, mode: 'full', noThinkBatches: 0, failedBatches: [], usage };
   } catch (error) {
+    usage.calls++;
     if (!(error instanceof ThinkingTruncatedError)) throw error;
   }
 
@@ -82,8 +92,10 @@ export async function detectKeepingThinking(
     try {
       // eslint-disable-next-line no-await-in-loop -- one local model, one call at a time
       const r = await service.detect({ ...request, taxonomy: subset, thinkingFallback: 'none' });
+      count(r);
       detections.push(...r.detections);
     } catch (error) {
+      usage.calls++;
       if (!(error instanceof ThinkingTruncatedError)) {
         failedBatches.push(`${labels.join(', ')}: ${error instanceof Error ? error.message : String(error)}`);
         continue;
@@ -91,6 +103,7 @@ export async function detectKeepingThinking(
       try {
         // eslint-disable-next-line no-await-in-loop
         const r = await service.detect({ ...request, taxonomy: subset, thinkingFallback: 'no-think' });
+        count(r);
         detections.push(...r.detections);
         noThinkBatches++;
       } catch (inner) {
@@ -101,5 +114,5 @@ export async function detectKeepingThinking(
   if (!detections.length && failedBatches.length === batches.length) {
     throw new Error(`Every category batch failed — ${failedBatches[0]}`);
   }
-  return { detections, mode: 'batched', noThinkBatches, failedBatches };
+  return { detections, mode: 'batched', noThinkBatches, failedBatches, usage };
 }

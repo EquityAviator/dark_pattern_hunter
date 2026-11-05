@@ -18,6 +18,7 @@
 import {
 	type CaptureDetection,
 	type JourneyRecord,
+	type ModelCallStat,
 	type RecheckRecord,
 	extractStockClaims,
 	extractTimers,
@@ -148,15 +149,31 @@ export async function runVisionDetection(
     /** Long-side cap for screenshots sent to the model (small context windows). */
     maxImageSide?: number;
     rateLimitDelayMs: number;
+    /**
+     * `journey` (default): flow position + the instruments' measured facts.
+     * `viewport`: the plain single-screenshot prompt, for the evaluation's
+     * screenshot-only baseline.
+     */
+    variant?: 'journey' | 'viewport';
     shouldStop: () => boolean;
     onProgress: (detections: CaptureDetection[], analysedShots: number) => void;
   },
-): Promise<{ detections: CaptureDetection[]; analysedShots: number; errors: string[]; stats: VisionRunStats }> {
+): Promise<{
+  detections: CaptureDetection[];
+  analysedShots: number;
+  errors: string[];
+  stats: VisionRunStats;
+  /** One entry per capture (all calls the capture needed), for cost tables. */
+  calls: ModelCallStat[];
+}> {
   const service = createInferenceService(model);
   const detections: CaptureDetection[] = [];
   const errors: string[] = [];
+  const calls: ModelCallStat[] = [];
   let analysedShots = 0;
   const stats: VisionRunStats = { batchedShots: 0, noThinkBatches: 0 };
+  const variant = options.variant ?? 'journey';
+  const role: ModelCallStat['role'] = variant === 'viewport' ? 'baseline' : 'vision';
   const targets = visionTargets(record);
 
   for (const [i, t] of targets.entries()) {
@@ -165,6 +182,7 @@ export async function runVisionDetection(
     const step = record.steps[t.stepIndex];
     const shot = step?.screenshots[t.shotIndex];
     if (!shot) continue;
+    const started = performance.now();
     try {
       const image = await fitImage(shot.data, shot.width, shot.height, options.maxImageSide ?? Infinity);
       const response = await detectKeepingThinking(service, {
@@ -178,12 +196,20 @@ export async function runVisionDetection(
         imageHeight: image.height,
         language: 'english',
         // Journey prompt: flow position + the instruments' measured facts for this page.
-        promptVariant: 'journey',
-        journeyContext: journeyFacts(record, t.stepIndex),
+        promptVariant: variant,
+        journeyContext: variant === 'journey' ? journeyFacts(record, t.stepIndex) : undefined,
         bboxSpace: 'pixelXYWH',
         taxonomy: TAXONOMY_ENTRIES,
         scanSessionId: record.id,
         modelConfig: model,
+      });
+      calls.push({
+        role,
+        model: model.modelName,
+        ms: Math.round(performance.now() - started),
+        ok: true,
+        promptTokens: response.usage.promptTokens,
+        completionTokens: response.usage.completionTokens,
       });
       if (response.mode === 'batched') stats.batchedShots++;
       stats.noThinkBatches += response.noThinkBatches;
@@ -205,10 +231,11 @@ export async function runVisionDetection(
         });
       }
     } catch (error) {
+      calls.push({ role, model: model.modelName, ms: Math.round(performance.now() - started), ok: false });
       errors.push(error instanceof Error ? error.message : String(error));
     }
     analysedShots++;
     options.onProgress([...detections], analysedShots);
   }
-  return { detections, analysedShots, errors, stats };
+  return { detections, analysedShots, errors, stats, calls };
 }

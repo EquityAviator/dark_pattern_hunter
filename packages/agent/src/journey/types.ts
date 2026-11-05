@@ -59,6 +59,12 @@ export type InstrumentId =
 	| 'step-counter'
 	| 'gate-detector'
 	| 'timer-probe'
+	/** Fine print and low-contrast text (font size, contrast ratio). */
+	| 'legibility'
+	/** Size of the "yes" control against the "no" control. */
+	| 'choice-prominence'
+	/** Wording cues: streak threats, combo-only offers. */
+	| 'copy-cues'
 
 export interface JourneyScript {
 	id: string
@@ -156,9 +162,12 @@ export interface JourneyAnalysis {
  *   - `unsupported`: its quoted text is not on the page (it may sit inside an
  *     image, or the model invented it);
  *   - `ruled-out`: the page contradicts it (the "pre-ticked" box is not
- *     ticked; the "forced sign-in" page offers guest checkout).
+ *     ticked; the "forced sign-in" page offers guest checkout);
+ *   - `suspected`: an instrument measures this category on that page and
+ *     found nothing. Shown, but not reported or added to the dataset
+ *     (Phase 5 lab: such claims were right 1 time in 16).
  */
-export type ClaimStatus = 'proven' | 'grounded' | 'claim' | 'unsupported' | 'ruled-out'
+export type ClaimStatus = 'proven' | 'grounded' | 'claim' | 'suspected' | 'unsupported' | 'ruled-out'
 
 export interface DetectionCheck {
 	status: ClaimStatus
@@ -234,4 +243,27 @@ export interface JourneyRecord {
 	analysing?: boolean
 	/** Vision-model detections on the captured screenshots (Phase 2). */
 	vision?: VisionAnalysis
+	/** Evaluation-mode extras (Phase 5): ablation baseline and per-call cost. */
+	evaluation?: JourneyEvaluation
+}
+
+/** One model call, for cost and speed tables. */
+export interface ModelCallStat {
+	role: 'navigator' | 'vision' | 'baseline'
+	model: string
+	ms: number
+	ok: boolean
+	promptTokens?: number
+	completionTokens?: number
+}
+
+export interface JourneyEvaluation {
+	/** Lab scenario host the journey ran on (e.g. `checkout-traps--en`), when known. */
+	scenario?: string
+	/** Screenshot-only pass (`viewport` prompt, no journey facts) on the same captures. */
+	baseline?: CaptureDetection[]
+	calls: ModelCallStat[]
+	/** Wall-clock milliseconds: navigation, and post-processing (re-checks + vision). */
+	navigationMs?: number
+	analysisMs?: number
 }

@@ -6,7 +6,9 @@
  * journey only ends at its stop point, at a wall the script tells the agent
  * to report (sign-in, CAPTCHA, address form), or when the policy blocks a
  * commit action. Anything earlier is refused with the next concrete action,
- * at most `MAX_DONE_REFUSALS` times so a genuinely stuck agent can still stop.
+ * at most `MAX_DONE_REFUSALS` times in a row on one page (the runner resets
+ * the count when the agent reaches a new page), so a genuinely stuck agent can
+ * still stop. The refusal names the element to click, with its index.
  */
 import type { JourneyScript, MilestoneId } from './types'
 
@@ -52,16 +54,41 @@ export interface DoneContext {
 	steps: number
 	/** Distinct pages visited. */
 	pages: number
-	/** Times done was already refused in this journey. */
+	/** Times done was already refused since the agent last reached a new page. */
 	refusals: number
+	/** Clickable elements on that page (index + text), to name the next one. */
+	elements?: readonly { index: number; text: string }[]
+}
+
+/** The element that performs the next action, per script and page kind. */
+const NEXT_TARGET: Record<string, Partial<Record<MilestoneId, RegExp>>> = {
+	'j1-checkout': {
+		product: /^(add to (cart|bag|basket)|buy now|کارٹ میں شامل)/i,
+		cart: /(proceed to checkout|check ?out)/i,
+		checkout: /(continue|proceed|place|delivery|shipping|as guest)/i,
+	},
+	'j4-signup': { home: /^(sign ?up|register|create (an )?account|join)/i },
+	'j5-cancellation': { account: /(membership|subscription|plan|settings)/i },
+	'j6-nagging': { cart: /^(home|lab shop)$/i },
+	'j7-gamification': { home: /(rewards?|spin|games?|coins|vouchers?|lucky)/i },
+}
+
+/**
+ * Is this page an ending the script expects — its stop point, or a wall it
+ * says to report (sign-in, CAPTCHA, address form)? A journey that ends here
+ * completed, even when the model marks its report "unsuccessful".
+ */
+export function isExpectedStop(script: JourneyScript, milestones: readonly MilestoneId[]): boolean {
+	const terminals = script.milestones.filter((m) => m.terminal).map((m) => m.id)
+	const accept = new Set<MilestoneId>([...terminals, ...(REPORTABLE_WALLS[script.id] ?? ['captcha'])])
+	return milestones.some((m) => accept.has(m))
 }
 
 /** Refusal message for a premature `done`, or undefined to accept it. */
 export function reviewDone(script: JourneyScript, ctx: DoneContext): string | undefined {
 	if (ctx.refusals >= MAX_DONE_REFUSALS) return undefined
 	const terminals = script.milestones.filter((m) => m.terminal).map((m) => m.id)
-	const accept = new Set<MilestoneId>([...terminals, ...(REPORTABLE_WALLS[script.id] ?? ['captcha'])])
-	if (ctx.milestones.some((m) => accept.has(m))) return undefined
+	if (isExpectedStop(script, ctx.milestones)) return undefined
 
 	// Scripts without a stop page (J6) end once the path has been walked.
 	if (!terminals.length && (ctx.pages >= 4 || ctx.steps >= Math.ceil(script.maxSteps * 0.6))) return undefined
@@ -70,9 +97,17 @@ export function reviewDone(script: JourneyScript, ctx: DoneContext): string | un
 	const here = ctx.milestones.find((m) => hints[m]) ?? 'other'
 	const where = ctx.milestones.length ? `the ${ctx.milestones.join(' / ')} page` : 'an in-between page'
 	const goal = terminals.length ? `It ends at the ${terminals.join(' / ')} page` : 'It ends after the whole path'
+	const targets = NEXT_TARGET[script.id] ?? {}
+	const target = ctx.milestones
+		.map((m) => targets[m])
+		.filter((re): re is RegExp => !!re)
+		.map((re) => ctx.elements?.find((e) => e.text && re.test(e.text.trim())))
+		.find(Boolean)
 	return [
 		`done refused: the journey is not finished. You are on ${where}. ${goal}, or when the audit blocks an action.`,
-		`Next action: ${hints[here] ?? hints.other ?? 'continue the journey'}.`,
-		'Do not call done yet, and never describe actions you have not actually taken.',
+		target
+			? `Next action: call click_element_by_index with index ${target.index} ("${target.text.slice(0, 40)}").`
+			: `Next action: ${hints[here] ?? hints.other ?? 'continue the journey'}.`,
+		'`done` ends the whole journey — it is not a way to report a step. Take the action with a tool call; never describe actions you have not actually taken.',
 	].join(' ')
 }

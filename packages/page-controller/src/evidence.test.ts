@@ -48,6 +48,24 @@ describe('evidence snapshot', () => {
 		}
 	})
 
+	it('counts an icon-only close (class "close", no text) as a close control', () => {
+		document.body.innerHTML = `
+			<div role="dialog" aria-modal="true"><p>Login to continue</p>
+				<span class="next-dialog-close"><i class="icon-close"></i></span>
+				<button>Login</button></div>`
+		const original = HTMLElement.prototype.getBoundingClientRect
+		HTMLElement.prototype.getBoundingClientRect = function () {
+			return { left: 100, top: 100, width: 400, height: 300, right: 500, bottom: 400, x: 100, y: 100, toJSON() {} } as DOMRect
+		}
+		try {
+			const [overlay] = buildEvidenceSnapshot(new Map(), new Map()).overlays
+			expect(overlay.closeControls).toHaveLength(1)
+			expect(overlay.closeControls[0].text).toBe('')
+		} finally {
+			HTMLElement.prototype.getBoundingClientRect = original
+		}
+	})
+
 	it('describes indexed elements with their attributes', () => {
 		document.body.innerHTML = `<button id="buy" aria-label="Place order">Place Order</button>`
 		const ref = document.getElementById('buy') as HTMLElement

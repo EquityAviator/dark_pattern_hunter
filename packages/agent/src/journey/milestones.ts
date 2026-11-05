@@ -166,6 +166,7 @@ export function detectMilestones(snapshot: EvidenceSnapshot): MilestoneId[] {
 	const path = urlPathAndQuery(snapshot.url)
 	const text = snapshot.visibleText
 	const out: MilestoneId[] = []
+	const byUrl = new Set<MilestoneId>()
 	for (const rule of MILESTONE_RULES) {
 		const controlHit = rule.requiresControl ? rule.requiresControl(snapshot) : true
 		if (!rule.urlHints && !rule.textHints) {
@@ -181,6 +182,15 @@ export function detectMilestones(snapshot: EvidenceSnapshot): MilestoneId[] {
 			(urlHit && (textHits >= 1 || !rule.textHints || !!rule.requiresControl)) ||
 			textHits >= quota
 		if (matched) out.push(rule.id)
+		if (matched && urlHit) byUrl.add(rule.id)
+	}
+	// A funnel page whose URL names its stage keeps only URL-backed funnel stages:
+	// a cart page says "Proceed to checkout", "Order summary" and "Total" too, and
+	// must not count as the checkout step (that would make cart fees look late).
+	if (out.some((m) => FUNNEL_STAGES.has(m) && byUrl.has(m))) {
+		return out.filter((m) => !FUNNEL_STAGES.has(m) || byUrl.has(m))
 	}
 	return out
 }
+
+const FUNNEL_STAGES = new Set<MilestoneId>(['product', 'cart', 'checkout', 'shipping', 'payment'])

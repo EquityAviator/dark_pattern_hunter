@@ -147,6 +147,15 @@ from and is marked **Proven** (the witness is the pattern) or **Likely** (strong
 | Timer re-check | countdowns and stock claims; pages that had them are reloaded in a background tab | countdown goes up → FOMO / Urgency; stock rises / changes on reload → Scarcity & Popularity |
 | Sign-in gate | password form after shopping, no guest option | Forced Action |
 | Step counter (J5) | retention screens and steps from the account area | 2+ retention screens / 6+ steps → Obstruction; no cancel control found → Roach Motel |
+| Fine print & contrast (Phase 5) | text ≤ 11px or contrast < 3:1 | a charge → Hidden Information; renewal terms → Subscription Trap; refund condition → Interface Interference; "ad" label ≤ 9px → Disguised Ads |
+| Yes / no prominence (Phase 5) | size of the accepting control against the declining one beside it | ≥ 2× taller and larger, or ≥ 3× the area → False Hierarchy |
+| Consent wording (Phase 5) | two or more negations in a consent box | Misdirection |
+| Phone gate (Phase 5) | phone field with game wording next to it | Forced Action |
+| Wording cues (Phase 5) | streak-loss threats; "only sold as a combo" | Gamification Pressure; Bundling |
+
+Instrument wording covers English, Urdu and Roman Urdu. Countdown resets are proven when the
+deadline moves by more than 60 s across a reload. Measured on the evaluation lab:
+`docs/evaluation.md`.
 
 Captured screenshots (up to 8 per journey) also go through vision detection with the
 `journey` prompt, followed by the proven-vs-claimed check (see Phase 4 below).
@@ -204,7 +213,10 @@ A listed-URL run:
 - Phase 4: taxonomy 2.0 (Preselection, Forced Action), the `journey` prompt with measured
   facts, text positions in the evidence snapshot, DOM boxes and the proven-vs-claimed check
   for vision detections, and a separate Journey model setting.
-- Next (Phase 5): evaluation for the thesis.
+- Phase 5: evaluation — the lab shop with ground truth (`apps/eval-lab`), scoring
+  (`packages/eval`), the Evaluation panel in Dataset Collection, the scripted-navigation
+  command, gold-set scoring, the live audit, and the instrument fixes and witnesses the dry
+  runs found. See `docs/evaluation.md`.
 
 ## Phase 4: evidence-checked vision detections
 
@@ -272,6 +284,7 @@ The detection then gets one status:
 | Located on page | the quoted text was found and boxed; no instrument can prove this pattern | a stock badge, a dominant button |
 | Model claim | partly found in the page text, but not tied to one element | |
 | Not found on page | the quoted words are not in the page text (they may be inside an image, or invented) | |
+| Suspected | an instrument checks this category on the page and found nothing; shown, not reported or added to the dataset (Phase 5: such claims were right 1 time in 25) | "Hard To Close" on a popup with a normal close button |
 | Ruled out | the page contradicts it | a "pre-ticked" box that is not ticked; "forced sign-in" on a page with a guest option |
 
 These related categories also count as backing:

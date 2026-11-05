@@ -225,12 +225,8 @@ export function verifyDetection(
 		return out
 	}
 
-	// 3. Located, or not even on the page.
-	if (located) {
-		out.check = check('grounded', 'Found on the page and boxed from it; no instrument can prove this pattern on its own.', textMatch)
-		return out
-	}
-	if (evTokens.length >= 3 && textMatch < 0.34) {
+	// 3. Not even on the page.
+	if (!located && evTokens.length >= 3 && textMatch < 0.34) {
 		out.check = check(
 			'unsupported',
 			'The quoted text is not in the page text (it may be inside an image, or the model got it wrong).',
@@ -238,9 +234,52 @@ export function verifyDetection(
 		)
 		return out
 	}
-	out.check = check('claim', "The model's reading only; it could not be tied to one element on the page.", textMatch)
+	// 4. An instrument measures this category on the page and found nothing: suspected.
+	if (WITNESSED_CATEGORIES.has(d.category) && step?.observation) {
+		out.check = check(
+			'suspected',
+			'An instrument checks this pattern on the page and found nothing, so it is shown as suspected and not reported.',
+			textMatch
+		)
+		return out
+	}
+	// 5. Only the model can see this category (e.g. a fake "was" price): located or claimed.
+	out.check = located
+		? check('grounded', 'Found on the page and boxed from it; no instrument can prove this pattern on its own.', textMatch)
+		: check('claim', "The model's reading only; it could not be tied to one element on the page.", textMatch)
 	return out
 }
+
+/**
+ * Categories a deterministic instrument measures on every page (observe.ts /
+ * analyze.ts). A vision claim in one of these that no instrument backs is
+ * `suspected`. Reference Pricing is the one category left to the model: one
+ * visit cannot prove a "was" price fake.
+ */
+export const WITNESSED_CATEGORIES: ReadonlySet<string> = new Set([
+	'Nagging',
+	'Scarcity & Popularity',
+	'FOMO / Urgency',
+	'Disguised Ads',
+	'False Hierarchy',
+	'Interface Interference',
+	'Misdirection',
+	'Hard To Close',
+	'Obstruction',
+	'Bundling',
+	'Sneaking',
+	'Hidden Information',
+	'Subscription Trap',
+	'Roach Motel',
+	'Confirmshaming',
+	'Forced Action',
+	'Gamification Pressure',
+	'Preselection',
+])
+
+/** Does DPH report this detection (counts, dataset, audit)? */
+export const isReported = (d: CaptureDetection): boolean =>
+	!d.check || (d.check.status !== 'ruled-out' && d.check.status !== 'unsupported' && d.check.status !== 'suspected')
 
 /** Check every vision detection of a journey. */
 export function verifyDetections(record: JourneyRecord, detections: readonly CaptureDetection[]): CaptureDetection[] {
@@ -251,7 +290,7 @@ export function verifyDetections(record: JourneyRecord, detections: readonly Cap
 export type CheckCounts = Record<ClaimStatus, number>
 
 export function countChecks(detections: readonly CaptureDetection[]): CheckCounts {
-	const counts: CheckCounts = { proven: 0, grounded: 0, claim: 0, unsupported: 0, 'ruled-out': 0 }
+	const counts: CheckCounts = { proven: 0, grounded: 0, claim: 0, suspected: 0, unsupported: 0, 'ruled-out': 0 }
 	for (const d of detections) if (d.check) counts[d.check.status]++
 	return counts
 }
