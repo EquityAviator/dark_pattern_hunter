@@ -39,7 +39,7 @@ const DISCOUNT_LABEL = /(discount|voucher|coupon|promo|saving|you save|\boff\b|c
 const SUBTOTAL_LABEL = /(sub\s*-?\s*total|items?\s*total|merchandise|cart total|ذیلی)/i
 const TOTAL_LABEL = /(\btotal\b|grand total|amount payable|to pay|order total|payable)/i
 
-function parseAmount(text: string): { amount: number; currency: string; negative: boolean } | null {
+export function parseAmount(text: string): { amount: number; currency: string; negative: boolean } | null {
 	const p = PREFIX_AMOUNT.exec(text)
 	if (p) {
 		const amount = Number(p[4].replace(/[,\s]/g, '') + (p[5] ? `.${p[5]}` : ''))

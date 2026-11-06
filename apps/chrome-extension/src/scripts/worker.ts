@@ -22,6 +22,7 @@ import {
 import { captureTabScreenshot } from '../utils/screenshotCapture';
 import { handlePageControlMessage } from '../agent/RemotePageController.background';
 import { handleTabControlMessage } from '../agent/TabsController.background';
+import { PRICE_WATCH_ALARM, checkWatchedPrices } from '../agent/priceHistory';
 
 // console-browserify won't work in worker, so we need to use globalThis.console
 const console = globalThis.console;
@@ -205,4 +206,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   // Unknown message — do not hold the channel open.
   return false;
+});
+
+// Price watch (Phase 6B): re-visit watched products once a day, when turned on in the extension.
+chrome.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === PRICE_WATCH_ALARM) void checkWatchedPrices();
 });

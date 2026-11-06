@@ -12,7 +12,8 @@
     "scripting",
     "downloads",
     "storage",
-    "identity"
+    "identity",
+    "alarms"
   ],
   "incognito": "split",
   "background": {

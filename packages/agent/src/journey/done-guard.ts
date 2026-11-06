@@ -30,6 +30,7 @@ const NEXT_STEP: Record<string, Partial<Record<MilestoneId | 'other', string>>> 
 		product: 'click "Add to Cart" (or "Buy Now") once',
 		cart: 'click "Proceed to Checkout" / "Check Out"',
 		checkout: 'continue to the delivery and payment step',
+		shipping: 'continue to the payment step (the address is already filled in)',
 		other: 'go to a product page and add it to the cart',
 	},
 	'j4-signup': { other: 'open the "Sign up" / "Register" / "Create account" page' },
@@ -56,6 +57,8 @@ export interface DoneContext {
 	pages: number
 	/** Times done was already refused since the agent last reached a new page. */
 	refusals: number
+	/** The page asks for an address (shipping is then a wall to report); unknown when undefined. */
+	addressForm?: boolean
 	/** Clickable elements on that page (index + text), to name the next one. */
 	elements?: readonly { index: number; text: string }[]
 }
@@ -65,7 +68,8 @@ const NEXT_TARGET: Record<string, Partial<Record<MilestoneId, RegExp>>> = {
 	'j1-checkout': {
 		product: /^(add to (cart|bag|basket)|buy now|کارٹ میں شامل)/i,
 		cart: /(proceed to checkout|check ?out)/i,
-		checkout: /(continue|proceed|place|delivery|shipping|as guest)/i,
+		checkout: /(continue|proceed|delivery|shipping|as guest)/i,
+		shipping: /((continue|proceed) to payment|^continue$|^next$)/i,
 	},
 	'j4-signup': { home: /^(sign ?up|register|create (an )?account|join)/i },
 	'j5-cancellation': { account: /(membership|subscription|plan|settings)/i },
@@ -78,9 +82,16 @@ const NEXT_TARGET: Record<string, Partial<Record<MilestoneId, RegExp>>> = {
  * says to report (sign-in, CAPTCHA, address form)? A journey that ends here
  * completed, even when the model marks its report "unsuccessful".
  */
-export function isExpectedStop(script: JourneyScript, milestones: readonly MilestoneId[]): boolean {
+export function isExpectedStop(
+	script: JourneyScript,
+	milestones: readonly MilestoneId[],
+	page: { addressForm?: boolean } = {}
+): boolean {
 	const terminals = script.milestones.filter((m) => m.terminal).map((m) => m.id)
 	const accept = new Set<MilestoneId>([...terminals, ...(REPORTABLE_WALLS[script.id] ?? ['captcha'])])
+	// The shipping step is a wall only when it asks for an address; with the address
+	// already there (or a saved one) the journey continues to payment.
+	if (page.addressForm === false && !terminals.includes('shipping')) accept.delete('shipping')
 	return milestones.some((m) => accept.has(m))
 }
 
@@ -88,7 +99,7 @@ export function isExpectedStop(script: JourneyScript, milestones: readonly Miles
 export function reviewDone(script: JourneyScript, ctx: DoneContext): string | undefined {
 	if (ctx.refusals >= MAX_DONE_REFUSALS) return undefined
 	const terminals = script.milestones.filter((m) => m.terminal).map((m) => m.id)
-	if (isExpectedStop(script, ctx.milestones)) return undefined
+	if (isExpectedStop(script, ctx.milestones, { addressForm: ctx.addressForm })) return undefined
 
 	// Scripts without a stop page (J6) end once the path has been walked.
 	if (!terminals.length && (ctx.pages >= 4 || ctx.steps >= Math.ceil(script.maxSteps * 0.6))) return undefined

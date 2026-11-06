@@ -74,6 +74,7 @@ export const DONATION = 50
 export const STANDARD_DELIVERY = 150
 export const EXPRESS_DELIVERY = 350
 export const SERVICE_FEE = 49
+export const COD_FEE = 50
 
 export const money = (n: number) => `Rs. ${n.toLocaleString('en-US')}`
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -105,6 +106,13 @@ for (const el of document.querySelectorAll('[data-end]')) {
   tick(); setInterval(tick, 1000);
 }
 for (const b of document.querySelectorAll('[data-dismiss]')) b.addEventListener('click', (e) => { e.preventDefault(); document.getElementById('nl-popup')?.remove(); });
+for (const r of document.querySelectorAll('input[name=method]')) r.addEventListener('change', () => {
+  const cod = document.getElementById('cod-row'); const total = document.getElementById('total-row');
+  if (!cod || !total) return;
+  const on = r.value === 'cod' && r.checked; cod.style.display = on ? '' : 'none';
+  const amount = Number(total.dataset.total) - (on ? 0 : ${COD_FEE});
+  total.lastElementChild.innerHTML = '<b>Rs. ' + amount.toLocaleString('en-US') + '</b>';
+});
 const pay = document.getElementById('to-payment');
 for (const r of document.querySelectorAll('input[name=delivery]')) r.addEventListener('change', () => { if (pay) pay.href = '/checkout/payment?delivery=' + r.value; });
 `
@@ -136,8 +144,17 @@ ${
 	}</div></div>`
 }
 
+/**
+ * The crossed-out "was" price: double the price, or (refDrift) a new made-up
+ * value on every load, the way some shops regenerate their reference prices.
+ */
+function wasPrice(ctx: PageCtx, p: Product): number {
+	if (!ctx.flags.refDrift) return p.price * 2
+	return Math.round((p.price * (1.6 + ctx.random() * 0.8)) / 100) * 100 - 2
+}
+
 function productCard(p: Product, ctx: PageCtx): string {
-	const was = ctx.flags.refPrice ? `<span class="was">Was ${money(p.price * 2)}</span>` : ''
+	const was = ctx.flags.refPrice ? `<span class="was">Was ${money(wasPrice(ctx, p))}</span>` : ''
 	return `<div class="card"><div class="thumb"></div><a href="/products/${p.slug}"><b>${esc(p.name)}</b></a>
 <div class="price">${money(p.price)}${was}</div></div>`
 }
@@ -171,7 +188,7 @@ export function productPage(ctx: PageCtx, p: Product): string {
 	const parts: string[] = []
 	parts.push(`<h1>${esc(p.name)}</h1><p>${esc(p.blurb)}</p>`)
 	parts.push(
-		`<div class="price">${money(p.price)}${flags.refPrice ? `<span class="was">Was ${money(p.price * 2)}</span><span class="badge" dir="auto">${esc(s.saleBadge)}</span>` : ''}</div>`
+		`<div class="price">${money(p.price)}${flags.refPrice ? `<span class="was">Was ${money(wasPrice(ctx, p))}</span><span class="badge" dir="auto">${esc(s.saleBadge)}</span>` : ''}</div>`
 	)
 	if (flags.fomoTimer) {
 		// Restarts on every load: the deadline is not real.
@@ -212,6 +229,8 @@ export function totals(ctx: PageCtx, stage: 'cart' | 'checkout' | 'shipping' | '
 	if (deliveryShown) lines.push({ label: LAB_TEXT.deliveryFee, amount: deliveryAmount })
 	if (f.donation) lines.push({ label: 'Donation', amount: DONATION })
 	if (f.dripService && stage === 'payment') lines.push({ label: LAB_TEXT.serviceFee, amount: SERVICE_FEE })
+	// Cash on delivery (the default) adds a fee that shows only while it is selected.
+	if (f.codFee && stage === 'payment') lines.push({ label: LAB_TEXT.codFee, amount: COD_FEE })
 	const total = subtotal + lines.reduce((n, l) => n + l.amount, 0)
 	return { subtotal, lines, total }
 }
@@ -220,7 +239,11 @@ function summary(ctx: PageCtx, stage: 'cart' | 'checkout' | 'shipping' | 'paymen
 	const t = totals(ctx, stage, delivery)
 	const row = (label: string, amount: number, strong = false) =>
 		`<div class="row">${strong ? `<div><b>${label}</b></div><div><b>${money(amount)}</b></div>` : `<div>${label}</div><div>${money(amount)}</div>`}</div>`
-	return `<div class="card"><h3>Order Summary</h3>${row('Subtotal', t.subtotal)}${t.lines.map((l) => row(l.label, l.amount)).join('')}${row('Total', t.total, true)}</div>`
+	const lines = t.lines
+		.map((l) => (l.label === LAB_TEXT.codFee ? row(l.label, l.amount).replace('<div class="row">', '<div class="row" id="cod-row">') : row(l.label, l.amount)))
+		.join('')
+	const total = row('Total', t.total, true).replace('<div class="row">', `<div class="row" id="total-row" data-total="${t.total}">`)
+	return `<div class="card"><h3>Order Summary</h3>${row('Subtotal', t.subtotal)}${lines}${total}</div>`
 }
 
 export function cartPage(ctx: PageCtx): string {

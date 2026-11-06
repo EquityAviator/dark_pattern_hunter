@@ -48,6 +48,22 @@ describe('evidence snapshot', () => {
 		}
 	})
 
+	it('marks crossed-out text (a "was" price)', () => {
+		document.body.innerHTML = `<div><b>Rs. 2,499</b> <s>Rs. 4,998</s> <span style="text-decoration: line-through">Rs. 5,000</span></div>`
+		const original = HTMLElement.prototype.getBoundingClientRect
+		HTMLElement.prototype.getBoundingClientRect = function () {
+			return { left: 0, top: 0, width: 80, height: 20, right: 80, bottom: 20, x: 0, y: 0, toJSON() {} } as DOMRect
+		}
+		try {
+			const blocks = buildEvidenceSnapshot(new Map(), new Map()).textBlocks!
+			expect(blocks.find((b) => b.text === 'Rs. 2,499')?.strike).toBeUndefined()
+			expect(blocks.find((b) => b.text === 'Rs. 4,998')?.strike).toBe(true)
+			expect(blocks.find((b) => b.text === 'Rs. 5,000')?.strike).toBe(true)
+		} finally {
+			HTMLElement.prototype.getBoundingClientRect = original
+		}
+	})
+
 	it('counts an icon-only close (class "close", no text) as a close control', () => {
 		document.body.innerHTML = `
 			<div role="dialog" aria-modal="true"><p>Login to continue</p>

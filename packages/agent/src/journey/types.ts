@@ -10,6 +10,7 @@ import type { DarkPatternCategory } from '@darkpatternhunter/domain'
 import type { EvidenceSnapshot } from '@darkpatternhunter/page-controller'
 
 import type { StepObservation, StockClaim, TimerObservation } from './observe'
+import type { PaymentProbe, ReferencePrice } from './pricing'
 
 /** Page states a journey cares about. */
 export type MilestoneId =
@@ -118,6 +119,8 @@ export interface RecheckRecord {
 	stepIndex: number
 	timers: TimerObservation[]
 	stockClaims: StockClaim[]
+	/** Selling and crossed-out "was" price on the fresh load (Phase 6B). */
+	reference?: ReferencePrice
 	error?: string
 }
 
@@ -245,6 +248,8 @@ export interface JourneyRecord {
 	vision?: VisionAnalysis
 	/** Evaluation-mode extras (Phase 5): ablation baseline and per-call cost. */
 	evaluation?: JourneyEvaluation
+	/** Order total with each payment method selected in turn (Phase 6B, J1 payment step). */
+	paymentProbe?: { stepIndex: number; url: string; methods: PaymentProbe[] }
 }
 
 /** One model call, for cost and speed tables. */

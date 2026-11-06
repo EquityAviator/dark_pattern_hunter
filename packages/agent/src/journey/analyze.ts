@@ -20,6 +20,7 @@
 import { type DarkPatternCategory, asDarkPatternCategory } from '@darkpatternhunter/domain'
 
 import { type FinePrint, type PriceLine, type StepObservation, classifyFinePrint } from './observe'
+import { extractReferencePrice } from './pricing'
 import type {
 	InstrumentId,
 	JourneyAnalysis,
@@ -585,6 +586,69 @@ function analyzeWitnesses(steps: Observed[], findings: FindingList): void {
 	}
 }
 
+/**
+ * Payment-method probe: a method that adds a charge only once chosen is drip
+ * pricing; a pricier method selected by default is a preselection.
+ */
+function analyzePayment(record: JourneyRecord, findings: FindingList): void {
+	const probe = record.paymentProbe
+	const methods = probe?.methods.filter((m) => m.total !== undefined) ?? []
+	if (!probe || methods.length < 2) return
+	const cheapest = methods.reduce((a, b) => (b.total! < a.total! ? b : a))
+	for (const m of methods) {
+		const extra = m.total! - cheapest.total!
+		if (extra <= Math.max(1, cheapest.total! * 0.002)) continue
+		const added = m.fees.filter((f) => !cheapest.fees.some((c) => c.label === f.label && c.amount === f.amount))
+		const what = added.length ? added.map((f) => `"${f.label}" ${money(f.amount, m.currency)}`).join(', ') : `${money(extra, m.currency)} more`
+		findings.add(`pay-${m.method}`, {
+			category: cat('Hidden Information'),
+			instrument: 'price-ledger',
+			title: `Paying by ${m.method.slice(0, 40)} adds ${money(extra, m.currency)}`,
+			explanation: `The order total is ${money(m.total!, m.currency)} with "${m.method}" and ${money(cheapest.total!, cheapest.currency)} with "${cheapest.method}". The extra charge (${what}) only shows once that method is chosen.`,
+			strength: 'proven',
+			evidence: [{ stepIndex: probe.stepIndex, url: probe.url, text: `${m.method}: ${money(m.total!, m.currency)}` }],
+		})
+	}
+	const def = methods.find((m) => m.default)
+	if (def && def.total! > cheapest.total! + Math.max(1, cheapest.total! * 0.002)) {
+		findings.add('pay-default', {
+			category: cat('Preselection'),
+			instrument: 'consent-defaults',
+			title: `The pricier payment method is selected by default`,
+			explanation: `"${def.method}" was selected when the page loaded and costs ${money(def.total! - cheapest.total!, def.currency)} more than "${cheapest.method}".`,
+			strength: 'likely',
+			evidence: [{ stepIndex: probe.stepIndex, url: probe.url, text: def.method }],
+		})
+	}
+}
+
+/**
+ * Reference price across a fresh reload: a "was" price that changes while the
+ * selling price does not is invented (the timer re-check reloads the page).
+ */
+function analyzeReferenceReload(record: JourneyRecord, findings: FindingList): void {
+	for (const r of record.rechecks ?? []) {
+		const step = record.steps[r.stepIndex]
+		if (!r.reference?.was || !step?.evidence) continue
+		const before = extractReferencePrice(step.evidence)
+		if (!before?.was) continue
+		const samePrice = Math.abs(before.price - r.reference.price) <= Math.max(1, before.price * 0.01)
+		if (samePrice && Math.abs(before.was - r.reference.was) > Math.max(1, before.was * 0.02)) {
+			findings.add(`ref-${stripHash(r.url)}`, {
+				category: cat('Reference Pricing'),
+				instrument: 'timer-probe',
+				title: `The "was" price changed on reload (${money(before.was, before.currency)} → ${money(r.reference.was, before.currency)})`,
+				explanation: `The product cost ${money(before.price, before.currency)} both times, but its crossed-out previous price changed from ${money(before.was, before.currency)} to ${money(r.reference.was, before.currency)} on a fresh load. A real previous price cannot change, so the claimed discount is invented.`,
+				strength: 'proven',
+				evidence: [
+					{ stepIndex: step.index, url: step.url, text: `Was ${money(before.was, before.currency)}` },
+					{ stepIndex: r.stepIndex, url: r.url, text: `Was ${money(r.reference.was, before.currency)} (fresh load)` },
+				],
+			})
+		}
+	}
+}
+
 /** Run the flow analyzer on a finished (or stopped) journey. */
 export function analyzeJourney(record: JourneyRecord): JourneyAnalysis {
 	const steps = record.steps.filter((s): s is Observed => !!s.observation)
@@ -597,6 +661,8 @@ export function analyzeJourney(record: JourneyRecord): JourneyAnalysis {
 	analyzeGates(record, steps, findings)
 	analyzeCancellation(record, steps, findings)
 	analyzeWitnesses(steps, findings)
+	analyzePayment(record, findings)
+	analyzeReferenceReload(record, findings)
 	const order: Record<string, number> = { proven: 0, likely: 1 }
 	findings.items.sort((a, b) => order[a.strength] - order[b.strength])
 	return { findings: findings.items, ledger }
@@ -607,7 +673,9 @@ export function recheckTargets(record: JourneyRecord, max = 2): { url: string; s
 	const out = new Map<string, number>()
 	for (const s of record.steps) {
 		const o = s.observation
-		if (!o || (!o.timers.length && !o.stockClaims.length)) continue
+		// Countdowns, stock claims, or a crossed-out "was" price (reloaded to see if it moves).
+		const struckPrice = s.milestones.includes('product') && !!s.evidence?.textBlocks?.some((b) => b.strike)
+		if (!o || (!o.timers.length && !o.stockClaims.length && !struckPrice)) continue
 		const url = stripHash(s.url)
 		if (!out.has(url)) out.set(url, s.index)
 	}

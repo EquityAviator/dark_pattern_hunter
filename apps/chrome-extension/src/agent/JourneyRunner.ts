@@ -19,6 +19,10 @@ import {
 	type MilestoneId,
 	analyzeJourney,
 	countChecks,
+	hasAddressForm,
+	paymentOptions,
+	readPaymentTotals,
+	type PaymentProbe,
 	isExpectedStop,
 	verifyDetections,
 	COMPACT_CONTEXT_TOKENS,
@@ -48,6 +52,7 @@ import { fetchContextTokens } from '@darkpatternhunter/inference'
 import { DEFAULT_SYSTEM_PROMPT_CHARS, MultiPageAgent } from './MultiPageAgent'
 import { addJourneyToDataset } from './journeyDataset'
 import { timedFetch } from './callStats'
+import { recordJourneyPrices } from './priceHistory'
 import { recheckPages, runVisionDetection } from './journeyPostProcess'
 import { type JourneySummary, saveJourney } from './journeyStore'
 
@@ -74,6 +79,8 @@ export class JourneyRunner extends EventTarget {
 	private lastUrl = ''
 	/** Clickable elements of the page the agent last saw (the done guard names the next one). */
 	private lastElements: { index: number; text: string }[] = []
+	/** The page the agent last saw asks for an address (shipping is then a wall to report). */
+	private lastAddressForm = false
 	/** Prompt plan of the current journey (shown in the panel). */
 	private contextInfo: JourneyRecord['promptPlan']
 	/** Model driving the navigation (Settings → Journey mode model, else the active one). */
@@ -191,6 +198,7 @@ export class JourneyRunner extends EventTarget {
 					pages: new Set(steps.map((s) => stripHash(s.url))).size,
 					refusals: this.doneRefusals,
 					elements: this.lastElements,
+					addressForm: this.lastAddressForm,
 				})
 				if (refusal) this.doneRefusals++
 				return refusal
@@ -228,7 +236,7 @@ export class JourneyRunner extends EventTarget {
 		try {
 			const result = await agent.execute(script.goal)
 			// Stopping at a wall the script reports (sign-in, CAPTCHA…) is an expected end, not an error.
-			const expected = this.terminalReached || isExpectedStop(script, this.lastMilestones)
+			const expected = this.terminalReached || isExpectedStop(script, this.lastMilestones, { addressForm: this.lastAddressForm })
 			this.finish(expected || result.success ? 'completed' : 'error', result.data)
 		} catch (error) {
 			this.finish('error', error instanceof Error ? error.message : String(error))
@@ -351,6 +359,33 @@ export class JourneyRunner extends EventTarget {
 		}
 	}
 
+	/**
+	 * Select each payment method in turn and read the order total, then put the
+	 * default back. Radios only: nothing is submitted (the policy still blocks
+	 * "Place order" for the agent).
+	 */
+	private async probePayment(rpc: MultiPageAgent['remotePageController'], stepIndex: number, snapshot: EvidenceSnapshot): Promise<void> {
+		const options = paymentOptions(snapshot).filter((o) => o.index !== undefined)
+		if (options.length < 2 || !this.record) return
+		const methods: PaymentProbe[] = []
+		const select = async (label: string) => {
+			// Indices can change after a re-render: look the option up again each time.
+			const fresh = await rpc.getEvidenceSnapshot()
+			const opt = fresh ? paymentOptions(fresh).find((p) => p.label === label) : undefined
+			if (opt?.index === undefined) return null
+			await rpc.clickElement(opt.index)
+			await sleep(1200)
+			return rpc.getEvidenceSnapshot()
+		}
+		for (const o of options) {
+			const after = await select(o.label)
+			if (after) methods.push(readPaymentTotals(after, o.label, o.checked))
+		}
+		const original = options.find((o) => o.checked)
+		if (original) await select(original.label)
+		this.update({ paymentProbe: { stepIndex, url: snapshot.url, methods } })
+	}
+
 	/** Last persistence result (shown by the panel). */
 	saved: { summary?: JourneySummary; datasetEntries?: number; error?: string } | null = null
 
@@ -359,6 +394,8 @@ export class JourneyRunner extends EventTarget {
 		if (!this.record) return
 		try {
 			const summary = await saveJourney(this.record)
+			// Product prices feed the price history (J3 reference-price checks).
+			await recordJourneyPrices(this.record).catch(() => 0)
 			const ids = addToDataset ? await addJourneyToDataset(this.record) : []
 			this.saved = { summary: { ...summary, datasetEntryIds: ids.length ? ids : summary.datasetEntryIds }, datasetEntries: ids.length }
 		} catch (error) {
@@ -418,6 +455,7 @@ export class JourneyRunner extends EventTarget {
 		this.lastUrl = stripHash(snapshot.url)
 		this.lastMilestones = milestones
 		this.lastElements = snapshot.elements.map((e) => ({ index: e.index, text: e.text }))
+		this.lastAddressForm = hasAddressForm(snapshot)
 
 		const last = [...agent.history].reverse().find((e) => e.type === 'step')
 		const step: JourneyStepRecord = {
@@ -465,6 +503,10 @@ export class JourneyRunner extends EventTarget {
 
 		const terminal = wanted.find((m) => m.terminal)
 		if (terminal) {
+			// J1 payment step: try each payment method before stopping (method-dependent fees).
+			if (terminal.id === 'payment' && script.instruments.includes('price-ledger')) {
+				await this.probePayment(rpc, step.index, snapshot)
+			}
 			this.endFromHook(
 				agent,
 				terminal.id === 'captcha'

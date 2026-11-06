@@ -213,6 +213,7 @@ A listed-URL run:
 - Phase 4: taxonomy 2.0 (Preselection, Forced Action), the `journey` prompt with measured
   facts, text positions in the evidence snapshot, DOM boxes and the proven-vs-claimed check
   for vision detections, and a separate Journey model setting.
+- Phase 6A: dataset release package (`docs/dataset-release.md`). Phase 6B: payment-method probe, reference prices and the price watch (below).
 - Phase 5: evaluation — the lab shop with ground truth (`apps/eval-lab`), scoring
   (`packages/eval`), the Evaluation panel in Dataset Collection, the scripted-navigation
   command, gold-set scoring, the live audit, and the instrument fixes and witnesses the dry
@@ -312,3 +313,56 @@ With a separate model, Journey:
 - navigates with that model and checks the screenshots with the main model;
 - sizes the vision requests by the main model's own context window;
 - keeps both model names in the record (`modelName`, `visionModelName`).
+
+## Phase 6B: prices across payment methods and over time
+
+### Payment-method probe (J1)
+
+When a J1 journey reaches the payment page, the runner selects each payment method in turn,
+reads the order total, and selects the default again (`probePayment` in `JourneyRunner`, helpers
+in `packages/agent/src/journey/pricing.ts`). It only changes radio buttons, so nothing is
+submitted, and the policy still blocks "Place order".
+
+| Finding | When | Category |
+|---|---|---|
+| "Paying by Cash on delivery adds Rs. 50" | one method costs more and its extra charge shows only once chosen | Hidden Information (drip pricing), proven |
+| "The pricier payment method is selected by default" | the default is not the cheapest method | Preselection, likely |
+
+The shipping page is a wall J1 reports only when it asks for an address (`hasAddressForm`).
+With the address already filled in, the done guard sends the agent on to payment and names the
+"Continue to payment" button.
+
+### Reference prices (J3)
+
+- **Product page:** the snapshot marks crossed-out text (`textBlocks[].strike`), and
+  `extractReferencePrice` reads the selling price and the "was" price next to it.
+- **Within one journey:** the timer re-check also reloads product pages that show a "was" price.
+  If the "was" price changed while the price did not, it is invented: **Reference Pricing,
+  proven**. A single reload misses this when a randomly regenerated price happens to repeat
+  (1 of 8 lab runs).
+- **Over days, with the price watch** (Dataset Collection → *Price watch*):
+  - Every journey records product prices.
+  - "Watch current page" adds a product; "Check watched now" or "Check daily" (`chrome.alarms`)
+    re-visits watched products in a background tab.
+  - The prices are kept in `chrome.storage` and can be downloaded as a CSV.
+- **Verdicts** (`judgeReferencePrice`):
+
+  | Verdict | Rule | Strength |
+  |---|---|---|
+  | Fake "was" price | the "was" price changed while the price did not | proven |
+  | Raise-then-discount | within the 30 days before, the product sold at a lower regular price with no "was" shown; now a "sale" claims a higher "was" price (the EU Omnibus reference rule) | likely |
+  | Never at "was" price | at least 3 visits over 7 days or more, never at or near the "was" price (a perpetual discount) | likely |
+  | Looks genuine / Watching | seen at the reference price / not enough visits yet | — |
+
+### Lab
+
+Two new J1 scenarios:
+- `payment-fees`: cash on delivery is the default and adds a "Cash handling fee" that shows
+  only while selected.
+- `reference-drift`: the "was" price is made up again on every load.
+
+Scripted runs in all three languages: `payment-fees` 2 of 2 found in every language;
+`reference-drift` proven on the product page in 7 of 8 runs. The listing and home cards are left
+to vision. The real agent in Edge found the cash-on-delivery fee and the default, and the moved
+"was" price. On `checkout-traps`, where every method costs the same, it raised no payment
+finding.

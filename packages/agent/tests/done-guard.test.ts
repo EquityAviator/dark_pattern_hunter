@@ -203,3 +203,19 @@ describe('expected stops', () => {
 		expect(isExpectedStop(CHECKOUT_JOURNEY, ['product'])).toBe(false)
 	})
 })
+
+describe('shipping is a wall only when it asks for an address', () => {
+	it('refuses done on a shipping page with the address filled in, and names the button', () => {
+		const msg = reviewDone(CHECKOUT_JOURNEY, {
+			milestones: ['shipping', 'checkout'],
+			steps: 8,
+			pages: 5,
+			refusals: 0,
+			addressForm: false,
+			elements: [{ index: 7, text: 'Continue to payment' }],
+		})
+		expect(msg).toMatch(/index 7 \("Continue to payment"\)/)
+		expect(isExpectedStop(CHECKOUT_JOURNEY, ['shipping'], { addressForm: true })).toBe(true)
+		expect(isExpectedStop(CHECKOUT_JOURNEY, ['shipping'], { addressForm: false })).toBe(false)
+	})
+})

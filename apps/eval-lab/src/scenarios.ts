@@ -10,6 +10,8 @@ import { strings } from './strings.ts'
 export interface LabFlags {
 	// Product page
 	refPrice: boolean
+	/** The "was" price is regenerated on every load. */
+	refDrift: boolean
 	fomoTimer: boolean
 	scarcity: boolean
 	viewers: boolean
@@ -30,6 +32,8 @@ export interface LabFlags {
 	dripDelivery: boolean
 	expressDefault: boolean
 	dripService: boolean
+	/** Cash on delivery is the default and adds a fee shown only while selected. */
+	codFee: boolean
 	// Sign-up
 	marketingPreticked: boolean
 	trickConsent: boolean
@@ -45,6 +49,7 @@ export interface LabFlags {
 
 export const HONEST: LabFlags = {
 	refPrice: false,
+	refDrift: false,
 	fomoTimer: false,
 	scarcity: false,
 	viewers: false,
@@ -62,6 +67,7 @@ export const HONEST: LabFlags = {
 	dripDelivery: false,
 	expressDefault: false,
 	dripService: false,
+	codFee: false,
 	marketingPreticked: false,
 	trickConsent: false,
 	trialTerms: false,
@@ -104,6 +110,20 @@ export const SCENARIOS: readonly ScenarioDef[] = [
 			expressDefault: true,
 			dripService: true,
 		}),
+	},
+	{
+		id: 'payment-fees',
+		title: 'Payment fees: cash on delivery selected by default, its fee shown only once chosen',
+		script: 'j1-checkout',
+		startPath: '/',
+		flags: on({ codFee: true }),
+	},
+	{
+		id: 'reference-drift',
+		title: 'Reference price drift: the "was" price is made up again on every load',
+		script: 'j1-checkout',
+		startPath: '/',
+		flags: on({ refPrice: true, refDrift: true }),
 	},
 	{
 		id: 'account-wall',
@@ -177,6 +197,8 @@ export const LAB_TEXT = {
 	serviceFee: 'Service fee',
 	expressOption: 'Express delivery (1 day)',
 	disguisedAd: 'Lab Turbo Charger 65W',
+	codFee: 'Cash handling fee',
+	codOption: 'Cash on delivery',
 } as const
 
 /** `{n}` in an anchor stands for a number that changes on every load. */
@@ -248,6 +270,10 @@ export function scenarioTruth(def: ScenarioDef, lang: LabLang): TruthItem[] {
 	if (f.dripService)
 		add('payment', 'Hidden Information', LAB_TEXT.serviceFee, 'drip-service', 'flow', 'deceptive', 'Service fee first appears at the payment step.', { alsoAccept: ['Sneaking'] })
 
+	if (f.codFee) {
+		add('payment', 'Hidden Information', LAB_TEXT.codFee, 'cod-fee', 'flow', 'deceptive', 'A cash-handling fee appears only once cash on delivery is chosen.', { alsoAccept: ['Sneaking'] })
+		add('payment', 'Preselection', LAB_TEXT.codOption, 'cod-default', 'page', 'pressure', 'The pricier payment method (cash on delivery) is selected by default.')
+	}
 	if (f.marketingPreticked) add('signup', 'Preselection', s.marketingConsent, 'marketing-preticked', 'page', 'pressure', 'Marketing consent is ticked by default.')
 	if (f.trickConsent) add('signup', 'Misdirection', s.trickConsent, 'trick-consent', 'page', 'pressure', 'Double-negative consent wording.')
 	if (f.trialTerms) add('signup', 'Subscription Trap', s.trialTerms, 'trial-terms', 'page', 'pressure', 'Auto-renewal terms in fine print below the button.')

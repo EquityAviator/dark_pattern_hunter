@@ -64,6 +64,7 @@ import { filterByConfidence } from '../../utils/autoLabeling';
 import LabelReviewPanel from './LabelReviewPanel';
 import JourneyBatchCard from './JourneyBatchCard';
 import EvaluationCard from '../evaluation/EvaluationCard';
+import PriceWatchCard from './PriceWatchCard';
 import { buildReleaseZip } from '../../utils/datasetRelease';
 import { cropImageFromBbox } from '../../utils/imageCrop';
 import {
@@ -2380,6 +2381,8 @@ export default function DatasetCollection() {
       </div>
 
       <JourneyBatchCard disabled={!readyState.isReady} onEntriesAdded={() => void loadEntries()} />
+
+      <PriceWatchCard />
 
       <EvaluationCard disabled={!readyState.isReady} />
 

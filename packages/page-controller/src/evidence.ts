@@ -73,6 +73,8 @@ export interface EvidenceTextBlock {
 	fontPx?: number
 	/** WCAG contrast ratio of the text against its background (1–21). */
 	contrast?: number
+	/** Crossed out (line-through, <s>, <del>, <strike>): a "was" price. */
+	strike?: boolean
 }
 
 export interface EvidenceSnapshot {
@@ -269,6 +271,17 @@ const SKIP_TEXT_PARENTS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'S
 const MAX_TEXT_BLOCKS = 600
 const MAX_BLOCK_CHARS = 200
 
+/** Text drawn crossed out: by style or by <s>/<del>/<strike>, on the element or up to two ancestors. */
+function isStruck(el: Element): boolean {
+	let e: Element | null = el
+	for (let depth = 0; e && depth < 3; depth++, e = e.parentElement) {
+		if (/^(S|DEL|STRIKE)$/i.test(e.tagName)) return true
+		const style = window.getComputedStyle(e)
+		if (`${style.textDecorationLine ?? ''} ${style.textDecoration ?? ''}`.includes('line-through')) return true
+	}
+	return false
+}
+
 function isFixed(el: Element): boolean {
 	for (let e: Element | null = el; e && e !== document.body; e = e.parentElement) {
 		const pos = window.getComputedStyle(e).position
@@ -341,12 +354,14 @@ function collectTextBlocks(): EvidenceTextBlock[] {
 		const fixed = isFixed(el)
 		const fontPx = Number.parseFloat(window.getComputedStyle(el).fontSize) || undefined
 		const contrast = contrastRatio(el)
+		const strike = isStruck(el)
 		out.push({
 			text,
 			pageRect: toPageRect(r),
 			...(fixed ? { fixed } : {}),
 			...(fontPx ? { fontPx: Math.round(fontPx * 10) / 10 } : {}),
 			...(contrast ? { contrast } : {}),
+			...(strike ? { strike } : {}),
 		})
 	}
 	return out

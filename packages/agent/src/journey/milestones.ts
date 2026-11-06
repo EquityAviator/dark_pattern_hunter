@@ -14,7 +14,7 @@ const hasPasswordField = (s: EvidenceSnapshot) =>
 /** Order-commit controls only exist on the final checkout / payment step. */
 const COMMIT_CONTROL =
 	/\b(place\s*(my\s*)?order|confirm\s*(order|&\s*pay|and\s*pay|payment)|pay\s*now|complete\s*(order|purchase|payment))\b|آرڈر\s*(کی\s*)?تصدیق/i
-const PAYMENT_OPTION = /\b(cash\s+on\s+delivery|cod|jazz\s*cash|easy\s*paisa|credit|debit|card|wallet|bank\s+transfer|installments?)\b/i
+export const PAYMENT_OPTION = /\b(cash\s+on\s+delivery|cod|jazz\s*cash|easy\s*paisa|credit|debit|card|wallet|bank\s+transfer|installments?)\b/i
 
 /**
  * Payment step evidence from controls, never from page text alone: Daraz-style
@@ -26,6 +26,15 @@ const hasPaymentControls = (s: EvidenceSnapshot) =>
 	s.formControls.filter((c) => c.type === 'radio' && PAYMENT_OPTION.test(c.label)).length >= 2
 
 const ADDRESS_FIELD = /(address|street|city|province|area|postal|zip|landmark)/i
+
+/** The page asks for an address (an empty or editable address field): a wall J1 reports, never fills. */
+export const hasAddressForm = (s: EvidenceSnapshot): boolean =>
+	s.elements.some(
+		(e) =>
+			(e.tagName === 'input' || e.tagName === 'textarea') &&
+			(e.attributes.type ?? 'text').toLowerCase() !== 'hidden' &&
+			ADDRESS_FIELD.test([e.attributes.name, e.attributes.id, e.attributes.placeholder, e.attributes.autocomplete].join(' '))
+	)
 
 /** Shipping step evidence: address inputs or a delivery-option choice. */
 const hasShippingControls = (s: EvidenceSnapshot) =>

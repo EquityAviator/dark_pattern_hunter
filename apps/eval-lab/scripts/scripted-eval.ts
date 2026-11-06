@@ -40,6 +40,11 @@ import {
 	createPolicy,
 	detectMilestones,
 	evaluateClick,
+	extractReferencePrice,
+	paymentOptions,
+	readPaymentTotals,
+	recheckTargets,
+	type PaymentProbe,
 	extractStockClaims,
 	extractTimers,
 	getJourneyScript,
@@ -167,6 +172,7 @@ async function walk(page: Page, base: string, plan: Step[], record: JourneyRecor
 			observation: observeStep(evidence, milestones),
 			action: p.click ? { tool: 'click', input: { selector: p.click } } : { tool: 'go_to_url', input: { url: p.go } },
 		})
+		if (p.attempt && milestones.includes('payment')) await probePayment(page, record, record.steps.length - 1)
 		if (p.attempt && (await page.locator(p.attempt).count())) {
 			const label = (await page.locator(p.attempt).first().innerText()).trim()
 			const el = evidence.elements.find((e: { text: string }) => e.text === label)
@@ -180,18 +186,39 @@ async function walk(page: Page, base: string, plan: Step[], record: JourneyRecor
 	}
 }
 
+/** The timer re-check, as the extension does it: the same targets, a fresh load, a full snapshot. */
 async function recheck(page: Page, record: JourneyRecord) {
-	const targets = record.steps.filter((s) => s.observation && (s.observation.timers.length || s.observation.stockClaims.length))
-	const seen = new Set<string>()
 	record.rechecks = []
-	for (const s of targets) {
-		if (seen.has(s.url) || seen.size >= 2) continue
-		seen.add(s.url)
-		await page.goto(s.url)
+	for (const t of recheckTargets(record)) {
+		await page.goto(t.url)
 		await page.waitForTimeout(1500)
-		const text = await page.evaluate(() => document.body.innerText)
-		record.rechecks.push({ url: s.url, at: new Date().toISOString(), stepIndex: s.index, timers: extractTimers(text), stockClaims: extractStockClaims(text) })
+		const snap = await snapshot(page)
+		const reference = extractReferencePrice(snap)
+		record.rechecks.push({
+			url: t.url,
+			at: new Date().toISOString(),
+			stepIndex: t.stepIndex,
+			timers: extractTimers(snap.visibleText),
+			stockClaims: extractStockClaims(snap.visibleText),
+			...(reference ? { reference } : {}),
+		})
 	}
+}
+
+/** The runner's payment probe: select each payment method, read the total, put the default back. */
+async function probePayment(page: Page, record: JourneyRecord, stepIndex: number) {
+	const CONTROLS = 'input[type="checkbox"], input[type="radio"], select, [role="checkbox"], [role="switch"]'
+	const options = paymentOptions(await snapshot(page))
+	if (options.length < 2) return
+	const methods: PaymentProbe[] = []
+	for (const o of options) {
+		await page.locator(CONTROLS).nth(o.controlIndex).check()
+		await page.waitForTimeout(300)
+		methods.push(readPaymentTotals(await snapshot(page), o.label, o.checked))
+	}
+	const original = options.find((o) => o.checked)
+	if (original) await page.locator(CONTROLS).nth(original.controlIndex).check()
+	record.paymentProbe = { stepIndex, url: page.url(), methods }
 }
 
 async function vision(record: JourneyRecord, variant: 'journey' | 'viewport'): Promise<CaptureDetection[]> {

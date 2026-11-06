@@ -20,6 +20,7 @@ import {
 	type JourneyRecord,
 	type ModelCallStat,
 	type RecheckRecord,
+	extractReferencePrice,
 	extractStockClaims,
 	extractTimers,
 	journeyFacts,
@@ -36,22 +37,9 @@ const RECHECK_LOAD_TIMEOUT_MS = 20_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export function waitForTabComplete(tabId: number, timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      chrome.tabs.onUpdated.removeListener(listener);
-      reject(new Error('page load timed out'));
-    }, timeoutMs);
-    const listener = (id: number, info: chrome.tabs.TabChangeInfo) => {
-      if (id === tabId && info.status === 'complete') {
-        clearTimeout(timer);
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve();
-      }
-    };
-    chrome.tabs.onUpdated.addListener(listener);
-  });
-}
+import { snapshotOf, waitForTabComplete } from './tabs';
+
+export { waitForTabComplete };
 
 /** Load each target in a background tab and read its countdowns / stock claims again. */
 export async function recheckPages(
@@ -68,17 +56,24 @@ export async function recheckPages(
       if (tabId == null) throw new Error('could not open a tab');
       await waitForTabComplete(tabId, RECHECK_LOAD_TIMEOUT_MS);
       await sleep(RECHECK_SETTLE_MS); // client-rendered timers / stock badges
-      const [result] = await chrome.scripting.executeScript({
-        target: { tabId },
-        func: () => (document.body?.innerText ?? '').replace(/[ \t]+/g, ' ').slice(0, 20000),
-      });
-      const text = String(result?.result ?? '');
+      // Full evidence snapshot (for the crossed-out "was" price); plain text as a fallback.
+      const snap = await snapshotOf(tabId);
+      let text = snap?.visibleText ?? '';
+      if (!snap) {
+        const [result] = await chrome.scripting.executeScript({
+          target: { tabId },
+          func: () => (document.body?.innerText ?? '').replace(/[ \t]+/g, ' ').slice(0, 20000),
+        });
+        text = String(result?.result ?? '');
+      }
+      const reference = snap ? extractReferencePrice(snap) : null;
       out.push({
         url: target.url,
         at: new Date().toISOString(),
         stepIndex: target.stepIndex,
         timers: extractTimers(text),
         stockClaims: extractStockClaims(text),
+        ...(reference ? { reference } : {}),
       });
     } catch (error) {
       out.push({
