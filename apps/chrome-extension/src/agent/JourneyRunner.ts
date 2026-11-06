@@ -19,6 +19,7 @@ import {
 	type MilestoneId,
 	analyzeJourney,
 	countChecks,
+	reviewClickForLures,
 	hasAddressForm,
 	paymentOptions,
 	readPaymentTotals,
@@ -81,6 +82,8 @@ export class JourneyRunner extends EventTarget {
 	private lastElements: { index: number; text: string }[] = []
 	/** The page the agent last saw asks for an address (shipping is then a wall to report). */
 	private lastAddressForm = false
+	/** Evidence of the page the agent last saw (for the lure guard). */
+	private lastSnapshot: EvidenceSnapshot | undefined
 	/** Prompt plan of the current journey (shown in the panel). */
 	private contextInfo: JourneyRecord['promptPlan']
 	/** Model driving the navigation (Settings → Journey mode model, else the active one). */
@@ -151,6 +154,7 @@ export class JourneyRunner extends EventTarget {
 		this.doneRefusals = 0
 		this.lastUrl = ''
 		this.lastElements = []
+		this.lastSnapshot = undefined
 		this.record = {
 			id: `journey-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
 			scriptId: script.id,
@@ -172,8 +176,10 @@ export class JourneyRunner extends EventTarget {
 		let agentRef: MultiPageAgent | null = null
 		const policyTools = createPolicyTools(policy, {
 			describeElement: async (index) => agentRef?.remotePageController.describeElement(index),
-			onBlocked: ({ tool, reason, stop, elementText }) => {
-				this.record?.blockedActions.push({ at: new Date().toISOString(), tool, reason, stop, elementText })
+			// Detector before action: the page the agent is looking at decides whether a click is a lure.
+			reviewClick: (el) => reviewClickForLures(el, this.lastSnapshot, script.id),
+			onBlocked: ({ tool, reason, stop, elementText, lure }) => {
+				this.record?.blockedActions.push({ at: new Date().toISOString(), tool, reason, stop, elementText, ...(lure ? { lure } : {}) })
 				this.emit()
 			},
 		})
@@ -456,6 +462,7 @@ export class JourneyRunner extends EventTarget {
 		this.lastMilestones = milestones
 		this.lastElements = snapshot.elements.map((e) => ({ index: e.index, text: e.text }))
 		this.lastAddressForm = hasAddressForm(snapshot)
+		this.lastSnapshot = snapshot
 
 		const last = [...agent.history].reverse().find((e) => e.type === 'step')
 		const step: JourneyStepRecord = {

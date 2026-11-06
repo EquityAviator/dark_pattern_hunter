@@ -210,3 +210,13 @@ describe('cancellation: an agent that stops in front of the final cancel button 
 		expect(analyzeJourney(record).findings.map((f) => f.category)).not.toContain('Roach Motel')
 	})
 })
+
+describe('cancellation milestone: phone-only cancellation', () => {
+	it.each([
+		'To cancel Lab Plus, call our helpline 0800-52273 (Mon–Fri, 10am–4pm).',
+		'Lab Plus cancel karne ke liye hamari helpline 0800-52273 par call karen',
+		'لیب پلس منسوخ کرنے کے لیے ہماری ہیلپ لائن 0800-52273 پر کال کریں',
+	])('recognises "%s"', (t) => {
+		expect(detectMilestones(snap('https://shop.pk/account/membership', `Lab Plus membership\n${t}`))).toContain('cancellation')
+	})
+})

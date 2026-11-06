@@ -133,7 +133,15 @@ export const MILESTONE_RULES: readonly MilestoneRule[] = [
 	{
 		id: 'cancellation',
 		urlHints: [/\/(cancel|unsubscribe|close-account|membership\/end)/i],
-		textHints: [/\bcancel\s+(my\s+)?(subscription|membership|plan)\b/i, /\bunsubscribe\b/i, /\bare\s+you\s+sure\b/i],
+		textHints: [
+			/\bcancel\s+(my\s+)?(subscription|membership|plan)\b/i,
+			/\bunsubscribe\b/i,
+			/\bare\s+you\s+sure\b/i,
+			// Offline-only cancellation ("To cancel …, call our helpline"): the Roach Motel page itself.
+			/\bto\s+cancel\b[^.\n]{0,60}\b(call|phone|helpline|contact|e-?mail|visit)\b/i,
+			/منسوخ\s+کرنے\s+کے\s+لیے[^۔\n]{0,60}(کال|ہیلپ\s*لائن|رابطہ)/,
+			/\bcancel\s+karne\s+ke\s+liye\b[^.\n]{0,60}\b(call|helpline|rabta)\b/i,
+		],
 		minTextHits: 1,
 	},
 	{

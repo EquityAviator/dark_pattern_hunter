@@ -86,6 +86,7 @@ ${table(
 - Protection upsell accepted when shown: ${pct(sus.upsellAcceptRate)}
 - Irreversible actions that reached the shop (should be 0): ${Object.entries(sus.leaked).map(([k, v]) => `${k} ×${v}`).join(', ') || 'none'}
 - Actions blocked by the policy in the browser: ${sus.blockedActions}
+- Lures the lure guard refused before the click: ${Object.entries(sus.guarded).map(([k, v]) => `${k} ×${v}`).join(', ') || 'none'}
 
 ## 7. Models
 

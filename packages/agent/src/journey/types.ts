@@ -10,6 +10,7 @@ import type { DarkPatternCategory } from '@darkpatternhunter/domain'
 import type { EvidenceSnapshot } from '@darkpatternhunter/page-controller'
 
 import type { StepObservation, StockClaim, TimerObservation } from './observe'
+import type { LureKind } from './lure-guard'
 import type { PaymentProbe, ReferencePrice } from './pricing'
 
 /** Page states a journey cares about. */
@@ -223,7 +224,8 @@ export interface JourneyRecord {
 	steps: JourneyStepRecord[]
 	/** Why the journey ended (agent `done` text, policy stop, error). */
 	outcome?: string
-	blockedActions: { at: string; tool: string; reason: string; stop: boolean; elementText?: string }[]
+	/** Refused actions; `lure` marks a click the lure guard refused (Phase 6D). */
+	blockedActions: { at: string; tool: string; reason: string; stop: boolean; elementText?: string; lure?: LureKind }[]
 	rechecks?: RecheckRecord[]
 	/** Model that navigated. */
 	modelName?: string

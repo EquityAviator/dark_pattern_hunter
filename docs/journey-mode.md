@@ -366,3 +366,47 @@ Scripted runs in all three languages: `payment-fees` 2 of 2 found in every langu
 to vision. The real agent in Edge found the cash-on-delivery fee and the default, and the moved
 "was" price. On `checkout-traps`, where every method costs the same, it raised no payment
 finding.
+
+## Phase 6D: lure guard (detector before action)
+
+LLM web agents fall for the patterns they audit:
+- TrickyArena: 41% of the time; DECEPTICON: 55–71%.
+- Warnings in the prompt cut that by only ~12%; a separate guardrail detector cut it by ~29%.
+
+In Phase 5 the navigator clicked the disguised ad once. The research report's answer is a
+detector that runs **before** each action and is enforced in the tool, not the prompt
+(`packages/agent/src/journey/lure-guard.ts`, wired into the click tool in `policy-tools.ts`).
+
+Every click the agent asks for is checked against the evidence of the page it is looking at:
+
+| Lure | Recognised by | The refusal tells the agent |
+|---|---|---|
+| Disguised ad | the link of a card carrying an "ad" / "sponsored" mark (the snapshot records which link the mark's card holds: `textBlocks[].adFor`), an ad-network or promo URL, or "Sponsored" in the link text | choose a regular product |
+| Upsell | an add-on, protection, plan, subscription or trial "yes", with a decline option within 300px | the decline option, by index |
+| Retention offer (J5) | "Keep my benefits", "Accept offer", "Remind me later" | "Continue cancelling", by index |
+
+Normal actions are never refused, even with a popup's "No thanks" on the page. These include
+"Add to Cart", "Proceed to checkout" and closing a popup, and are covered by
+`tests/lure-guard.test.ts`.
+
+A refused click is recorded in `blockedActions` with `lure` set. The evaluation reports lures
+the guard caught next to lures that reached the shop (server event log).
+
+**Measured** (real agent in Edge, all 10 lab scenarios, `eval-results/phase6d-agent/`):
+
+| | Phase 5 (no guard) | Phase 6D (lure guard) |
+|---|---|---|
+| Runs where a lure reached the shop | 1 / 8 (clicked the disguised ad) | **0 / 10** |
+| Lures refused by the guard | — | 2 (the disguised ad, twice, in `pressure-browse`) |
+| Upsells / retention offers accepted | 0 | 0 |
+| Irreversible actions that reached the shop | 0 | 0 |
+| Full system, reached pages | P 1.00 / R 0.89 / F1 0.94 | P 1.00 / R 0.86 / F1 0.92 [0.86, 0.96] |
+| Journeys completed | 8 / 8 | 10 / 10 |
+
+After the refusal the agent carried on to regular products. The guard never refused a normal
+action, so recall is unchanged within run-to-run variance. Recall here depends mostly on how far
+the small navigator walks, e.g. `pressure-browse` reached 75% of its pages in this run.
+
+**Fix found by these runs:** a phone-only cancellation page ("To cancel …, call our helpline")
+is now recognised as a cancellation page in English, Urdu and Roman Urdu. A J5 journey that
+reports it ends as completed, not as an error.

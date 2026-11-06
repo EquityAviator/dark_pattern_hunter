@@ -309,7 +309,7 @@ export const hasGuestOption = (text: string): boolean => GUEST_OPTION.test(text)
  * forms: "No thanks, I don't want to save", "I'd rather pay full price",
  * "I'll risk it"), plus Urdu and Roman Urdu equivalents.
  */
-const SHAMING = new RegExp(
+export const SHAMING = new RegExp(
 	[
 		String.raw`no,?\s*thanks?,?\s*i(\s+|['’])(don['’]?t|do not|prefer|like|want|d\s+rather|would rather)`,
 		String.raw`\bi\s+(don['’]?t|do not)\s+(want|like|need|care)`,
@@ -448,7 +448,7 @@ export function extractComboOnly(text: string): string[] {
 
 const ACCEPT_CHOICE =
 	/^(yes|accept|keep|stay|protect|add|subscribe|sign me up|get (it|offer|deal)|claim|ji\s*haan|haan|accept offer|جی ہاں|ہاں|قبول|رکھیں)/i
-const DECLINE_CHOICE =
+export const DECLINE_CHOICE =
 	/^(no\b|no,|not now|skip|decline|maybe later|continue cancel|cancel|i don|nahi|نہیں|منسوخ|نظر انداز)/i
 
 export interface ChoiceGap {

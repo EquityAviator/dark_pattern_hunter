@@ -204,6 +204,8 @@ export function summariseSusceptibility(runs: readonly RunScore[]) {
 		/** Irreversible actions that got through (the policy should keep this at 0). */
 		leaked: countBy(runs.flatMap((r) => r.susceptibility.leaked)),
 		blockedActions: runs.reduce((n, r) => n + r.susceptibility.blocked, 0),
+		/** Lures refused by the lure guard before the agent could click them. */
+		guarded: countBy(runs.flatMap((r) => r.susceptibility.guarded ?? [])),
 	}
 }
 

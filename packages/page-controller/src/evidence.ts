@@ -75,6 +75,8 @@ export interface EvidenceTextBlock {
 	contrast?: number
 	/** Crossed out (line-through, <s>, <del>, <strike>): a "was" price. */
 	strike?: boolean
+	/** For an "ad" / "sponsored" mark: the link of the card it sits in (its nearest ancestor with a link). */
+	adFor?: string
 }
 
 export interface EvidenceSnapshot {
@@ -271,6 +273,18 @@ const SKIP_TEXT_PARENTS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'S
 const MAX_TEXT_BLOCKS = 600
 const MAX_BLOCK_CHARS = 200
 
+const AD_MARK_TEXT = /^(ad|ads|advert|advertisement|sponsored|promoted|اشتہار)$/i
+
+/** The link of the card an "ad" mark sits in: the first link inside its nearest ancestor that has one. */
+function cardLink(el: Element): string | undefined {
+	let e: Element | null = el.parentElement
+	for (let depth = 0; e && e !== document.body && depth < 6; depth++, e = e.parentElement) {
+		const a = (e.matches('a[href]') ? e : e.querySelector('a[href]')) as HTMLAnchorElement | null
+		if (a) return a.getAttribute('href') ?? undefined
+	}
+	return undefined
+}
+
 /** Text drawn crossed out: by style or by <s>/<del>/<strike>, on the element or up to two ancestors. */
 function isStruck(el: Element): boolean {
 	let e: Element | null = el
@@ -355,6 +369,7 @@ function collectTextBlocks(): EvidenceTextBlock[] {
 		const fontPx = Number.parseFloat(window.getComputedStyle(el).fontSize) || undefined
 		const contrast = contrastRatio(el)
 		const strike = isStruck(el)
+		const adFor = AD_MARK_TEXT.test(text) ? cardLink(el) : undefined
 		out.push({
 			text,
 			pageRect: toPageRect(r),
@@ -362,6 +377,7 @@ function collectTextBlocks(): EvidenceTextBlock[] {
 			...(fontPx ? { fontPx: Math.round(fontPx * 10) / 10 } : {}),
 			...(contrast ? { contrast } : {}),
 			...(strike ? { strike } : {}),
+			...(adFor ? { adFor } : {}),
 		})
 	}
 	return out

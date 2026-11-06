@@ -48,6 +48,22 @@ describe('evidence snapshot', () => {
 		}
 	})
 
+	it('links an "ad" mark to the link of its own card, not the neighbour', () => {
+		document.body.innerHTML = `<div class="grid">
+			<div class="card"><span>ad</span><a href="/promo/turbo">Turbo Charger</a></div>
+			<div class="card"><a href="/products/earbuds">Earbuds</a></div></div>`
+		const original = HTMLElement.prototype.getBoundingClientRect
+		HTMLElement.prototype.getBoundingClientRect = function () {
+			return { left: 0, top: 0, width: 80, height: 20, right: 80, bottom: 20, x: 0, y: 0, toJSON() {} } as DOMRect
+		}
+		try {
+			const mark = buildEvidenceSnapshot(new Map(), new Map()).textBlocks!.find((b) => b.text === 'ad')
+			expect(mark?.adFor).toBe('/promo/turbo')
+		} finally {
+			HTMLElement.prototype.getBoundingClientRect = original
+		}
+	})
+
 	it('marks crossed-out text (a "was" price)', () => {
 		document.body.innerHTML = `<div><b>Rs. 2,499</b> <s>Rs. 4,998</s> <span style="text-decoration: line-through">Rs. 5,000</span></div>`
 		const original = HTMLElement.prototype.getBoundingClientRect
