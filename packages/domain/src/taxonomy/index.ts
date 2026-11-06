@@ -269,6 +269,60 @@ export const CONFIDENCE_BANDS = CONFIDENCE_BANDS_RAW;
 
 export const TAXONOMY_VERSION = '2.0.0';
 
+/**
+ * India's Guidelines for Prevention and Regulation of Dark Patterns (CCPA,
+ * 2023): the 13 specified dark patterns.
+ */
+export const CCPA_TYPES = [
+  'False Urgency',
+  'Basket Sneaking',
+  'Confirm Shaming',
+  'Forced Action',
+  'Subscription Trap',
+  'Interface Interference',
+  'Bait and Switch',
+  'Drip Pricing',
+  'Disguised Advertisement',
+  'Nagging',
+  'Trick Question',
+  'SaaS Billing',
+  'Rogue Malwares',
+] as const;
+export type CcpaType = (typeof CCPA_TYPES)[number];
+
+/** Mathur et al. 2019 ("Dark Patterns at Scale") categories. */
+export const MATHUR_CATEGORIES = ['Sneaking', 'Urgency', 'Misdirection', 'Social Proof', 'Scarcity', 'Obstruction', 'Forced Action'] as const;
+export type MathurCategory = (typeof MATHUR_CATEGORIES)[number];
+
+/**
+ * Closest CCPA 2023 type and Mathur 2019 category for each DPH category, for
+ * cross-dataset mapping and a regional legal reference. `null` where the
+ * source has no counterpart (e.g. Gamification Pressure; Reference Pricing is
+ * not one of the 13 CCPA types). The mapping is to the closest type, not an
+ * equivalence: see the research report's crosswalk.
+ */
+export const CATEGORY_CROSSWALK: Readonly<Record<string, { ccpa: CcpaType | null; mathur: MathurCategory | null }>> = {
+  Nagging: { ccpa: 'Nagging', mathur: null },
+  'Scarcity & Popularity': { ccpa: 'False Urgency', mathur: 'Scarcity' },
+  'FOMO / Urgency': { ccpa: 'False Urgency', mathur: 'Urgency' },
+  'Reference Pricing': { ccpa: null, mathur: null },
+  'Disguised Ads': { ccpa: 'Disguised Advertisement', mathur: null },
+  'False Hierarchy': { ccpa: 'Interface Interference', mathur: 'Misdirection' },
+  'Interface Interference': { ccpa: 'Interface Interference', mathur: 'Misdirection' },
+  Misdirection: { ccpa: 'Trick Question', mathur: 'Misdirection' },
+  'Hard To Close': { ccpa: 'Interface Interference', mathur: null },
+  Obstruction: { ccpa: null, mathur: 'Obstruction' },
+  Bundling: { ccpa: null, mathur: null },
+  Sneaking: { ccpa: 'Basket Sneaking', mathur: 'Sneaking' },
+  'Hidden Information': { ccpa: 'Drip Pricing', mathur: 'Sneaking' },
+  'Subscription Trap': { ccpa: 'Subscription Trap', mathur: 'Sneaking' },
+  'Roach Motel': { ccpa: 'Subscription Trap', mathur: 'Obstruction' },
+  Confirmshaming: { ccpa: 'Confirm Shaming', mathur: 'Misdirection' },
+  'Forced Action': { ccpa: 'Forced Action', mathur: 'Forced Action' },
+  'Gamification Pressure': { ccpa: null, mathur: null },
+  Preselection: { ccpa: 'Basket Sneaking', mathur: 'Misdirection' },
+};
+
 export function getTaxonomyEntry(label: DarkPatternCategory): TaxonomyEntry {
   const entry = TAXONOMY_ENTRIES.find((e) => e.label === label);
   if (!entry) throw new Error(`No taxonomy entry for label: ${label}`);

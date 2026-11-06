@@ -68,3 +68,4 @@ export function hashString(input: string): string {
   }
   return (h >>> 0).toString(16).padStart(8, '0');
 }
+export * from './language.js';

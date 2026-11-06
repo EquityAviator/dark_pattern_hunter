@@ -64,6 +64,7 @@ import { filterByConfidence } from '../../utils/autoLabeling';
 import LabelReviewPanel from './LabelReviewPanel';
 import JourneyBatchCard from './JourneyBatchCard';
 import EvaluationCard from '../evaluation/EvaluationCard';
+import { buildReleaseZip } from '../../utils/datasetRelease';
 import { cropImageFromBbox } from '../../utils/imageCrop';
 import {
   getSiteName,
@@ -1939,6 +1940,30 @@ export default function DatasetCollection() {
     }
   };
 
+  // Release package: COCO master + YOLO + journeys + domain splits + datasheet (Phase 6).
+  const handleExportRelease = async () => {
+    setExportingBundle(true);
+    try {
+      const { blob, stats } = await buildReleaseZip(entries, { version: dayjs().format('YYYY.MM.DD') });
+      const filename = `dph-dataset-release-${dayjs().format('YYYY-MM-DD-HHmmss')}.zip`;
+      const blobUrl = URL.createObjectURL(blob);
+      chrome.downloads.download({ url: blobUrl, filename, saveAs: true }, () => {
+        if (chrome.runtime.lastError) {
+          message.error(`Failed to export the release: ${chrome.runtime.lastError.message}`);
+        } else {
+          message.success(
+            `Release exported: ${stats.images} images, ${stats.annotations} annotations, ${stats.journeys} journeys, ${stats.domains} sites.`,
+          );
+        }
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      });
+    } catch (error) {
+      message.error(`Failed to export the release: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    } finally {
+      setExportingBundle(false);
+    }
+  };
+
   // Export YOLO format
   const handleExportYOLO = async () => {
     setExportingBundle(true);
@@ -2311,6 +2336,16 @@ export default function DatasetCollection() {
             }}
           >
             Export COCO Format
+          </Button>
+          <Button
+            type="primary"
+            icon={<DownloadOutlined />}
+            onClick={handleExportRelease}
+            loading={exportingBundle}
+            disabled={entries.length === 0}
+            title="COCO master + YOLO + journeys + splits by site + datasheet"
+          >
+            Release package
           </Button>
           <Button
             icon={<DownloadOutlined />}

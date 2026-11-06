@@ -92,3 +92,23 @@ describe('taxonomy', () => {
     expect(TAXONOMY_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });
+
+describe('crosswalk and language', () => {
+  it('maps every category to a CCPA type and Mathur category (or null)', async () => {
+    const { CATEGORY_CROSSWALK, CCPA_TYPES, MATHUR_CATEGORIES } = await import('../src/taxonomy/index.js');
+    for (const c of DARK_PATTERN_TAXONOMY) {
+      const m = CATEGORY_CROSSWALK[c];
+      expect(m, c).toBeDefined();
+      if (m.ccpa) expect(CCPA_TYPES).toContain(m.ccpa);
+      if (m.mathur) expect(MATHUR_CATEGORIES).toContain(m.mathur);
+    }
+  });
+
+  it('detects English, Urdu and Roman Urdu', async () => {
+    const { detectLanguage } = await import('../src/utils/language.js');
+    expect(detectLanguage('Only 3 left in stock')).toBe('en');
+    expect(detectLanguage('صرف 3 باقی ہیں')).toBe('ur');
+    expect(detectLanguage('Sirf 3 baqi hain')).toBe('roman');
+    expect(detectLanguage('Flash sale ends in صرف آج')).toBe('mixed');
+  });
+});
