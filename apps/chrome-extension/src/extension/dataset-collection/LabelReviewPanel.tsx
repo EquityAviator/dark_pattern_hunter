@@ -72,7 +72,7 @@ function normalizeViewportIndex(v: number | undefined): number | undefined {
  * Pick the best data URL for a pattern: viewport slot → entry thumbnail → any viewport.
  * Avoids "no screenshot" when viewport index is off-by-one or thumbnail was not stored.
  */
-function resolveScreenshotForPattern(
+export function resolveScreenshotForPattern(
   entry: DatasetEntry,
   viewportIndex?: number,
 ): string | undefined {

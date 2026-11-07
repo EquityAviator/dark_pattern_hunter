@@ -60,7 +60,11 @@ import {
   getEffectivePatterns,
   storeDatasetEntry,
 } from '../../utils/datasetDB';
-import { filterByConfidence } from '../../utils/autoLabeling';
+import { analyzeTabToEntry, waitForPageLoad } from '../../utils/pageAnalysis';
+import { collectionRunner, enqueue } from '../../utils/collectionQueue';
+import CollectionQueueCard from './CollectionQueueCard';
+import CoverageCard from './CoverageCard';
+import KeyboardReview from './KeyboardReview';
 import LabelReviewPanel from './LabelReviewPanel';
 import JourneyBatchCard from './JourneyBatchCard';
 import EvaluationCard from '../evaluation/EvaluationCard';
@@ -289,104 +293,6 @@ export default function DatasetCollection() {
   const getCurrentTab = async () => {
     const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
     return tabs[0];
-  };
-
-  const waitForPageLoad = async (
-    tabId: number,
-    maxWait = 10000,
-  ): Promise<void> => {
-    return new Promise((resolve, reject) => {
-      const startTime = Date.now();
-      let resolved = false; // FIX (Bug 6): guard so 2s wait runs only ONCE
-
-      const checkReady = async () => {
-        try {
-          const results = await chrome.scripting.executeScript({
-            target: { tabId },
-            func: () => document.readyState,
-          });
-
-          if (results[0]?.result === 'complete') {
-            if (resolved) return; // already resolving, skip
-            resolved = true;
-            // Wait a bit more for dynamic content (runs exactly once)
-            await new Promise((r) => setTimeout(r, 2000));
-            resolve();
-            return;
-          }
-
-          if (Date.now() - startTime > maxWait) {
-            reject(new Error('Page load timeout'));
-            return;
-          }
-
-          setTimeout(checkReady, 500);
-        } catch (error) {
-          reject(error);
-        }
-      };
-
-      checkReady();
-    });
-  };
-
-  const capturePageData = async (tabId: number) => {
-    // Get tab first to get windowId
-    const tab = await chrome.tabs.get(tabId);
-
-    if (
-      !tab.url ||
-      tab.url.startsWith('chrome://') ||
-      tab.url.startsWith('chrome-extension://')
-    ) {
-      throw new Error('Cannot capture Chrome internal pages');
-    }
-
-    // Wait for page to be ready
-    await waitForPageLoad(tabId);
-
-    // Capture screenshot using debugger API for automatic operation
-    // This works without requiring activeTab invocation
-    const screenshot = await captureTabScreenshot(tabId);
-
-    // Capture DOM
-    const domResults = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => document.documentElement.outerHTML,
-    });
-
-    const dom = domResults[0]?.result || '';
-    if (!dom) {
-      throw new Error('Failed to capture DOM');
-    }
-
-    // Get viewport size
-    const viewportResults = await chrome.scripting.executeScript({
-      target: { tabId },
-      func: () => ({
-        width: window.innerWidth || document.documentElement.clientWidth,
-        height: window.innerHeight || document.documentElement.clientHeight,
-      }),
-    });
-
-    const viewport = viewportResults[0]?.result || {
-      width: 1920,
-      height: 1080,
-    };
-
-    // Get page metadata
-    const metadata = {
-      pageTitle: tab.title || undefined,
-      viewport,
-      userAgent: navigator.userAgent,
-    };
-
-    return {
-      screenshot,
-      dom,
-      metadata,
-      url: tab.url,
-    };
   };
 
   const analyzePageForDarkPatterns = async (
@@ -626,130 +532,39 @@ export default function DatasetCollection() {
 
   const performAnalysis = async (
     tab: chrome.tabs.Tab,
-    isPakistaniSite: boolean,
-    siteName: string | null,
+    _isPakistaniSite: boolean,
+    _siteName: string | null,
   ) => {
     try {
-      message.loading({
-        content: 'Phase 0: Preparing page...',
-        key: 'analysis',
-        duration: 0,
-      });
-
-      const modelConfig = await getActiveModelConfig();
-      if (!modelConfig || !modelConfig.modelName) {
-        throw new Error('AI model not configured');
-      }
-
-      // ── PHASED AGENT LOOP (hybrid: same pipeline as research auto-labeling; no DOM bbox grounding) ──
-      // Phase 1: SCAN — scroll entire page, capture every viewport
-      // Phase 2: ANALYZE — VLM per viewport → pixel bboxes + viewportIndex in agentAnalysis
-      // Phase 3: INTERACT — click expandable elements
-      // Phase 4: RE-ANALYZE — screenshot + VLM again
-      const agentResult = await runAgentLoop(tab.id!, (msg) => {
+      message.loading({ content: 'Phase 0: Preparing page...', key: 'analysis', duration: 0 });
+      const result = await analyzeTabToEntry(tab.id!, (msg) => {
         message.loading({ content: msg, key: 'analysis', duration: 0 });
       });
-
-      // Convert agent patterns to AutoLabel format
-      const autoLabels = await agentPatternsToAutoLabels(agentResult.patterns);
-
-      // Use first viewport's screenshot as thumbnail (or re-capture if none)
-      let screenshot: string;
-      if (agentResult.viewports.length > 0) {
-        screenshot = agentResult.viewports[0].screenshot;
-      } else {
-        const pageData = await capturePageData(tab.id!);
-        screenshot = pageData.screenshot;
-      }
-
-      // Capture DOM and metadata for the entry
-      const { dom, metadata, url } = await capturePageData(tab.id!);
-
-      // Filter by confidence
-      const confidenceFilter = filterByConfidence(autoLabels);
-      const highConfidenceLabels = confidenceFilter.high;
-      const mediumConfidenceLabels = confidenceFilter.medium;
-
-      // ── Map ALL viewport screenshots into the dataset entry ─────────
-      // Each viewport = one YOLO training image with its OWN screenshot + patterns
-      const viewportScreenshots = agentResult.viewports.map((v) => ({
-        screenshot: v.screenshot,
-        patterns: v.patterns,
-        viewportWidth: v.viewportWidth,
-        viewportHeight: v.viewportHeight,
-        scrollY: v.scrollY,
-        devicePixelRatio: v.devicePixelRatio,
-        stepLabel: v.stepLabel,
-        phase: v.phase,
-      }));
-
-      console.log(`[performAnalysis] Storing ${viewportScreenshots.length} viewport screenshots (${viewportScreenshots.filter(v => v.patterns.length > 0).length} with patterns)`);
-
-      // Create dataset entry with ALL viewport screenshots
-      const entry: DatasetEntry = {
-        id: `entry-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-        url,
-        timestamp: Date.now(),
-        screenshot, // thumbnail = first viewport
-        dom: dom.substring(0, 10000),
-        auto_labels: autoLabels,
-        verified_labels: undefined,
-        status: autoLabels.length > 0 ? 'auto' : 'raw',
-        patterns: [],
-        viewport_screenshots: viewportScreenshots, // <-- ALL viewports stored here
-        temporal_context: agentResult.temporalContext ?? undefined,
-        summary: {
-          total_patterns: autoLabels.length,
-          prevalence_score: autoLabels.length > 0 ? highConfidenceLabels.length / autoLabels.length : 0,
-          primary_categories: [
-            ...new Set(autoLabels.map((l) => l.category)),
-          ].slice(0, 3),
-        },
-        metadata: {
-          ...metadata,
-          researchContext: {
-            isPakistaniEcommerce: isPakistaniSite,
-            siteName: siteName || undefined,
-            modelUsed: modelConfig.modelName,
-            analysisVersion: '4.0', // Phased human-like agent loop
-          },
-          agentLoop: {
-            steps: agentResult.agentSteps,
-            screenshotCount: agentResult.screenshotCount,
-            viewportCount: agentResult.viewports.length,
-            usedVision: agentResult.usedVision,
-          },
-        },
-      };
-
+      const { entry } = result;
       await storeDatasetEntry(entry);
-
       message.destroy('analysis');
 
-      // Show success message with phase-based breakdown
-      if (autoLabels.length > 0) {
-        const scanViewports = agentResult.viewports.filter(v => v.phase === 'scan').length;
-        const interactViewports = agentResult.viewports.filter(v => v.phase === 'interact').length;
+      const found = entry.auto_labels?.length ?? 0;
+      if (found > 0) {
         message.success({
-          content: `Analysis complete! ${autoLabels.length} patterns found across ${scanViewports} page sections + ${interactViewports} interactions. (${highConfidenceLabels.length} high, ${mediumConfidenceLabels.length} medium confidence)`,
+          content: `Analysis complete! ${found} patterns found across ${result.scanViewports} page sections + ${result.interactViewports} interactions. (${result.high} high, ${result.medium} medium confidence)`,
           duration: 7,
         });
-        if (mediumConfidenceLabels.length > 0) {
+        if (result.medium > 0) {
           setTimeout(() => {
             Modal.confirm({
               title: 'Review Labels?',
-              content: `${mediumConfidenceLabels.length} label(s) have medium confidence and may need review. Open review panel?`,
+              content: `${result.medium} label(s) have medium confidence and may need review. Open review panel?`,
               onOk: () => setReviewingEntry(entry),
             });
           }, 1000);
         }
       } else {
         message.success({
-          content: `No dark patterns detected (scanned ${agentResult.viewports.length} viewports).`,
+          content: `No dark patterns detected (scanned ${entry.viewport_screenshots?.length ?? 0} viewports).`,
           duration: 5,
         });
       }
-
       await loadEntries();
     } catch (error: any) {
       message.destroy('analysis');
@@ -769,168 +584,14 @@ export default function DatasetCollection() {
       return;
     }
 
-    setIsProcessingQueue(true);
-    const modelConfig = await getActiveModelConfig();
-    if (!modelConfig || !modelConfig.modelName) {
-      message.error('AI model not configured');
-      setIsProcessingQueue(false);
-      return;
-    }
-
-    let successCount = 0;
-    let failCount = 0;
-
-    for (let i = 0; i < urls.length; i++) {
-      const url = urls[i];
-      setProgress({
-        current: i + 1,
-        total: urls.length,
-        url,
-        status: 'Processing...',
-      });
-
-      let tab: chrome.tabs.Tab | null = null;
-
-      try {
-        // Validate URL
-        const validation = validateUrl(url);
-        if (!validation.valid) {
-          throw new Error(validation.error || 'Invalid URL');
-        }
-
-        setProgress((prev) =>
-          prev ? { ...prev, status: 'Opening page...' } : null,
-        );
-
-        // Open URL in new tab and ensure it gets focus
-        tab = await chrome.tabs.create({ url, active: true });
-
-        if (!tab.id || !tab.windowId) {
-          throw new Error('Failed to create tab');
-        }
-
-        // Must bring window to front for viewport screenshots to work
-        await chrome.windows.update(tab.windowId, { focused: true });
-
-        setProgress((prev) =>
-          prev ? { ...prev, status: 'Waiting for page to load...' } : null,
-        );
-
-        // Wait for page to load properly
-        await waitForPageLoad(tab.id, 15000);
-
-        setProgress((prev) =>
-          prev ? { ...prev, status: 'Capturing page data...' } : null,
-        );
-
-        // Capture initial screenshot as fallback + get metadata
-        const { screenshot, dom: domInit, metadata: metaInit } = await capturePageData(tab.id);
-        const isPakistaniSite = isPakistaniEcommerceSite(url);
-        const siteName = getSiteName(url);
-
-        setProgress((prev) =>
-          prev ? { ...prev, status: 'Scanning all viewports with AI...' } : null,
-        );
-
-        // Same hybrid VLM-first agent loop as "Analyze Current Page" (no DOM bbox grounding)
-        const agentResult = await runAgentLoop(tab.id!, (msg) => {
-          setProgress((prev) =>
-            prev ? { ...prev, status: msg } : null,
-          );
-        });
-
-        const autoLabels = await agentPatternsToAutoLabels(agentResult.patterns);
-
-        // Use first viewport screenshot as the thumbnail
-        let screenshotForEntry: string = screenshot; // fallback
-        if (agentResult.viewports.length > 0) {
-          screenshotForEntry = agentResult.viewports[0].screenshot;
-        }
-
-        const { dom: domData, metadata: metaData } = await capturePageData(tab.id);
-
-
-        // Store all viewport screenshots just like performAnalysis
-        const viewportScreenshots = agentResult.viewports.map((v) => ({
-          screenshot: v.screenshot,
-          patterns: v.patterns,
-          viewportWidth: v.viewportWidth,
-          viewportHeight: v.viewportHeight,
-          scrollY: v.scrollY,
-          devicePixelRatio: v.devicePixelRatio,
-          stepLabel: v.stepLabel,
-          phase: v.phase,
-        }));
-
-        const entry: DatasetEntry = {
-          id: `entry-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-          url,
-          timestamp: Date.now(),
-          screenshot: screenshotForEntry,
-          dom: domData.substring(0, 10000),
-          auto_labels: autoLabels,
-          verified_labels: undefined,
-          patterns: [],
-          status: autoLabels.length > 0 ? 'auto' : 'raw',
-          viewport_screenshots: viewportScreenshots,
-          summary: {
-            total_patterns: autoLabels.length,
-            prevalence_score: autoLabels.length > 0 ? autoLabels.filter(l => l.confidence >= 0.8).length / autoLabels.length : 0,
-            primary_categories: [...new Set(autoLabels.map((l) => l.category))].slice(0, 3),
-          },
-          metadata: {
-            ...metaData,
-            researchContext: {
-              isPakistaniEcommerce: isPakistaniSite,
-              siteName: siteName || undefined,
-              modelUsed: modelConfig.modelName,
-              analysisVersion: '4.0',
-            },
-            agentLoop: {
-              steps: agentResult.agentSteps,
-              screenshotCount: agentResult.screenshotCount,
-              viewportCount: agentResult.viewports.length,
-              usedVision: agentResult.usedVision,
-            },
-          },
-        };
-
-        await storeDatasetEntry(entry);
-        successCount++;
-
-        // Close tab
-        if (tab.id) {
-          await chrome.tabs.remove(tab.id);
-        }
-      } catch (error: any) {
-        console.error(`Error processing ${url}:`, error);
-        failCount++;
-
-        // Close tab if it was created
-        if (tab?.id) {
-          try {
-            await chrome.tabs.remove(tab.id);
-          } catch (e) {
-            // Ignore errors when closing tab
-          }
-        }
-
-        message.warning(
-          `Failed to process ${url}: ${error.message || 'Unknown error'}`,
-        );
-      }
-    }
-
-    setProgress(null);
+    // Phase 7: every batch goes through the resumable collection queue
+    // (one work tab, per-site pacing, one retry, duplicate handling).
+    const { added, duplicates } = await enqueue(urls, 'analyze');
     setUrlQueue([]);
-    setIsProcessingQueue(false);
-
-    message.success({
-      content: `Batch processing complete! ${successCount} succeeded, ${failCount} failed.`,
-      duration: 5,
-    });
-
-    await loadEntries();
+    message.info(
+      `${added} page(s) added to the collection queue${duplicates ? `, ${duplicates} already queued` : ''}.`,
+    );
+    void collectionRunner.start();
   };
 
   // FIX (Bug 8): Store textarea value in a ref instead of reading via
@@ -2379,6 +2040,12 @@ export default function DatasetCollection() {
           </Button>
         </Space>
       </div>
+
+      <CollectionQueueCard disabled={!readyState.isReady} onEntriesAdded={() => void loadEntries()} />
+
+      <CoverageCard entries={entries} onOpenEntry={setReviewingEntry} onChanged={() => void loadEntries()} />
+
+      <KeyboardReview entries={entries} onSaved={() => void loadEntries()} />
 
       <JourneyBatchCard disabled={!readyState.isReady} onEntriesAdded={() => void loadEntries()} />
 

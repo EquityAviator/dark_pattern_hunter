@@ -92,6 +92,16 @@ export interface VerifiedLabel {
   evidence?: string;
 }
 
+/** How a page was collected over time (Phase 7). */
+export interface CollectionInfo {
+  /** Canonical page key (tracking parameters, hash and "www." removed). */
+  pageKey?: string;
+  /** 64-bit difference hash of the first screenshot (near-duplicate detection). */
+  fingerprint?: string;
+  /** Earlier visits of this page: re-collected (replaced) or kept because already reviewed. */
+  history?: { timestamp: number; autoLabels: number; model?: string; outcome: 'replaced' | 'kept-reviewed' }[];
+}
+
 // Dataset entry status
 export type DatasetStatus = 'raw' | 'auto' | 'verified';
 
@@ -126,6 +136,8 @@ export interface DatasetEntry {
   temporal_context?: TemporalContext;
   /** Set on entries made from a Journey-mode run: path, milestones and multi-page findings. */
   journey?: JourneyDatasetMeta;
+  /** Collection bookkeeping (Phase 7): canonical page key, screenshot fingerprint, earlier visits. */
+  collection?: CollectionInfo;
   metadata?: {
     pageTitle?: string;
     viewport?: { width: number; height: number };
@@ -181,6 +193,8 @@ interface IndexedDBDatasetEntry {
   temporal_context?: TemporalContext;
   /** Set on entries made from a Journey-mode run: path, milestones and multi-page findings. */
   journey?: JourneyDatasetMeta;
+  /** Collection bookkeeping (Phase 7): canonical page key, screenshot fingerprint, earlier visits. */
+  collection?: CollectionInfo;
   metadata?: {
     pageTitle?: string;
     viewport?: { width: number; height: number };
@@ -233,6 +247,7 @@ export const getDatasetEntries = async (): Promise<DatasetEntry[]> => {
           viewport_screenshots: entry.viewport_screenshots,
           temporal_context: entry.temporal_context,
           journey: entry.journey,
+          collection: entry.collection,
           metadata: entry.metadata,
           summary: entry.summary,
         }));
@@ -259,6 +274,7 @@ export const storeDatasetEntry = async (entry: DatasetEntry): Promise<void> => {
       viewport_screenshots: entry.viewport_screenshots,
       temporal_context: entry.temporal_context,
       journey: entry.journey,
+      collection: entry.collection,
       metadata: entry.metadata,
       summary: entry.summary,
     };
