@@ -1,5 +1,10 @@
 # Dark Pattern Hunter 🕵️
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+[![Chrome MV3](https://img.shields.io/badge/platform-Chrome%20MV3-4285F4?style=flat-square&logo=googlechrome&logoColor=white)](https://developer.chrome.com/docs/extensions)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![VLM](https://img.shields.io/badge/inference-VLM%20%2B%20reasoning--salvage-8A2BE2?style=flat-square)](#thinking-models--reasoning-support)
 **AI-powered detection of UI dark patterns on real websites** — a Chrome
 extension plus a self-contained vision-language inference stack. Built as a
 Final Year Project focused on Pakistani e-commerce & news sites, with
@@ -9,6 +14,10 @@ Detects **18 categories** of dark patterns (Nagging, FOMO/Urgency,
 Misleading, Hard to Close, Sneaking, Deceptive Layout, Confirm-shaming, …)
 from **screenshots + DOM context** using any vision-language model — local
 (LM Studio, vLLM) or cloud (OpenAI, Anthropic, Azure, Google, Doubao, …).
+
+<!-- TODO: record a 15s GIF of Live Guard flagging a pattern on a real page and embed here:
+<p align="center"><img src="docs/assets/demo.gif" width="640" alt="Live Guard detecting dark patterns in real time"></p>
+-->
 
 ---
 
