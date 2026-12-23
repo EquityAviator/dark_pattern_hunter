@@ -857,7 +857,7 @@ Follow [Conventional Commits](https://www.conventionalcommits.org/):
 - Ensure all tests pass
 - Run AI tests if modifying AI-related code
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for detailed guidelines.
+See [CONTRIBUTING.md](../../CONTRIBUTING.md) for detailed guidelines.
 
 ---
 
@@ -928,7 +928,7 @@ pnpm run build
 
 ## 📝 License
 
-Dark Pattern Hunter is [MIT licensed](./LICENSE).
+Dark Pattern Hunter is [MIT licensed](../../LICENSE).
 
 ---
 
