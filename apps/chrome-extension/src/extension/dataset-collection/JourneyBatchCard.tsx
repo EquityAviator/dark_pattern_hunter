@@ -236,12 +236,8 @@ export default function JourneyBatchCard({
     >
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-          Runs a journey script on the current page, or queues it for each
-          listed site (see the collection queue), and adds every captured page
-          to the dataset: vision labels, DOM-grounded boxes (pre-ticked boxes,
-          popups) and the multi-page findings (drip pricing, sneaked items,
-          sign-in walls, timer resets) in each entry. Journeys never order, pay,
-          submit or confirm.
+          Runs a journey on the current page or on each listed site and adds
+          every captured page to the dataset. Journeys never order, pay or submit.
         </Paragraph>
         <Select
           value={scriptId}

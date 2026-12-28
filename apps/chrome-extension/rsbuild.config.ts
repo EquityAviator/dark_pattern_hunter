@@ -104,6 +104,8 @@ export default defineConfig({
           localEnv.REACT_APP_SUPABASE_PUBLISHABLE_DEFAULT_KEY ??
           '',
       ),
+      // UI preview builds only: force a role to check its screens (never set for releases).
+      'process.env.DPH_UI_PREVIEW_ROLE': JSON.stringify(process.env.DPH_UI_PREVIEW_ROLE ?? ''),
       'process.env.REACT_APP_ENABLE_DATASET_CLOUD_SYNC': JSON.stringify(
         process.env.REACT_APP_ENABLE_DATASET_CLOUD_SYNC ??
           localEnv.REACT_APP_ENABLE_DATASET_CLOUD_SYNC ??

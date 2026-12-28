@@ -80,9 +80,6 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
             style={{ width: '100%' }}
             options={JOURNEY_SCRIPTS.map((s) => ({ value: s.id, label: s.title }))}
           />
-          <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-            {script.goal}
-          </Paragraph>
           <Space wrap size={4}>
             {script.targets.map((t) => (
               <Tag key={t} style={{ fontSize: 11 }}>
@@ -107,6 +104,9 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
                 label: <Text style={{ fontSize: 12 }}>Procedure & research basis</Text>,
                 children: (
                   <Space direction="vertical" size={2}>
+                    <Text type="secondary" style={{ fontSize: 11 }}>
+                      {script.goal}
+                    </Text>
                     {script.agentRules.map((r) => (
                       <Text key={r} style={{ fontSize: 11 }}>
                         • {r}
@@ -114,7 +114,7 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
                     ))}
                     {script.basis.map((b) => (
                       <Text key={b} type="secondary" style={{ fontSize: 11 }}>
-                        📄 {b}
+                        {b}
                       </Text>
                     ))}
                   </Space>
@@ -192,11 +192,8 @@ export function JourneyPanel({ tabId, url, readyState }: JourneyPanelProps) {
 
       {!record && !viewing && (
         <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-          Journey mode lets an agent walk a multi-page flow on this site (purchase funnel,
-          sign-up, cancellation, popups, games), captures every milestone page and then checks
-          the whole flow: hidden fees, pre-ticked add-ons, repeated popups, resetting timers,
-          sign-in walls and cancellation obstacles. Each journey stops before the commit step — it
-          never places an order, submits a form or confirms a cancellation.
+          An agent walks the flow on this site and checks it across pages. It stops before any
+          order, payment or submission.
         </Paragraph>
       )}
 

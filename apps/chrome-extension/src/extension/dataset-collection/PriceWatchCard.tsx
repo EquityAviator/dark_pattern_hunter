@@ -106,9 +106,8 @@ export default function PriceWatchCard() {
     >
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-          Every journey records product prices; watched products are re-visited in a background tab. A "was" price that
-          changes while the price does not is proven fake; one the product was never seen selling at over a week, or
-          above a lower price it had shortly before, is likely fake.
+          Watched products are re-checked in the background. A "was" price that changes while the price stays the same
+          is fake.
         </Paragraph>
         <Space wrap>
           <Button icon={<EyeOutlined />} loading={busy === 'add'} onClick={() => void watchCurrent()}>

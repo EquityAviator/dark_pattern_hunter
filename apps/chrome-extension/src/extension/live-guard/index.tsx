@@ -18,7 +18,7 @@ interface ActiveTab {
   url: string;
 }
 
-export default function LiveGuard() {
+export default function LiveGuard({ onOpenSettings }: { readonly onOpenSettings?: () => void } = {}) {
   const controller = useMemo(() => new LiveGuardController(), []);
   const readyState = useAIReadyState();
   const [activeTab, setActiveTab] = useState<ActiveTab>({ id: null, url: '' });
@@ -86,6 +86,7 @@ export default function LiveGuard() {
       tabId={activeTab.id}
       url={activeTab.url}
       readyState={readyState}
+      onOpenSettings={onOpenSettings}
     />
   );
 }

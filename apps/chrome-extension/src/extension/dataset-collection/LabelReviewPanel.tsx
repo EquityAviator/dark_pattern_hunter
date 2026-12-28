@@ -555,7 +555,7 @@ export default function LabelReviewPanel({
 
                           {/* Location */}
                           <div>
-                            <Text strong style={{ fontSize: '12px' }}>📍 Location:</Text>
+                            <Text strong style={{ fontSize: '12px' }}>Location</Text>
                             <Input
                               style={{ marginTop: 4 }}
                               size="small"
@@ -572,7 +572,7 @@ export default function LabelReviewPanel({
 
                           {/* Description */}
                           <div>
-                            <Text strong style={{ fontSize: '12px' }}>📝 Description:</Text>
+                            <Text strong style={{ fontSize: '12px' }}>Description</Text>
                             <Input.TextArea
                               style={{ marginTop: 4 }}
                               size="small"
@@ -591,7 +591,7 @@ export default function LabelReviewPanel({
                           {/* Bounding Box */}
                           {bbox && bbox.length === 4 && (
                             <div>
-                              <Text strong style={{ fontSize: '12px' }}>📐 Bounding Box:</Text>
+                              <Text strong style={{ fontSize: '12px' }}>Bounding box</Text>
                               <br />
                               <Text code style={{ fontSize: '11px' }}>
                                 x:{bbox[0]} y:{bbox[1]} w:{bbox[2]} h:{bbox[3]}
@@ -608,7 +608,7 @@ export default function LabelReviewPanel({
                             marginTop: 4,
                           }}>
                             <Text strong style={{ fontSize: '12px', color: '#389e0d' }}>
-                              🛡️ Countermeasure:
+                              Countermeasure
                             </Text>
                             <br />
                             <Text style={{ fontSize: '11px' }}>{countermeasure}</Text>
@@ -619,7 +619,7 @@ export default function LabelReviewPanel({
                       {/* Right column: evidence */}
                       <Col span={12}>
                         <Text strong style={{ fontSize: '12px', display: 'block', marginBottom: 4 }}>
-                          🔍 Evidence (text):
+                          Evidence (text)
                         </Text>
                         <Input.TextArea
                           rows={2}
@@ -635,7 +635,7 @@ export default function LabelReviewPanel({
                           onChange={(e) => handleFieldChange(item.id, 'editedEvidence', e.target.value)}
                         />
                         <Text strong style={{ fontSize: '12px', display: 'block', marginBottom: 4 }}>
-                          🖼️ Evidence (Cropped Screenshot):
+                          Evidence (cropped screenshot)
                         </Text>
                         <EvidenceImage
                           screenshot={screenshot}

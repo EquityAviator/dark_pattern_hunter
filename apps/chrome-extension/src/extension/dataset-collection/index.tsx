@@ -78,6 +78,17 @@ import {
 } from '../../utils/pakistaniSites';
 import { captureTabScreenshot } from '../../utils/screenshotCapture';
 import BboxEditor from './BboxEditor';
+import { Collect } from './sections/Collect';
+import { Exports } from './sections/Exports';
+import { Overview } from './sections/Overview';
+import { Research } from './sections/Research';
+import { Review } from './sections/Review';
+import {
+  type DatasetSection,
+  type DatasetSummary,
+  type DatasetViewModel,
+  reviewStatus,
+} from './sections/types';
 import './index.less';
 
 const { Text, Paragraph } = Typography;
@@ -178,7 +189,23 @@ function StitchedBboxEditor({
 }
 
 
-export default function DatasetCollection() {
+export type { DatasetSection, DatasetSummary } from './sections/types';
+
+export interface DatasetCollectionProps {
+  /** Which workspace screen to render (all share this component's state). */
+  readonly section?: DatasetSection;
+  readonly onNavigate?: (section: DatasetSection) => void;
+  readonly onOpenSettings?: () => void;
+  /** Reports counts for the navigation (review badge). */
+  readonly onSummary?: (summary: DatasetSummary) => void;
+}
+
+export default function DatasetCollection({
+  section = 'overview',
+  onNavigate,
+  onOpenSettings,
+  onSummary,
+}: DatasetCollectionProps = {}) {
   const [entries, setEntries] = useState<DatasetEntry[]>([]);
   const [analyzing, setAnalyzing] = useState(false);
   const [exportingBundle, setExportingBundle] = useState(false);
@@ -192,7 +219,12 @@ export default function DatasetCollection() {
   const [isProcessingQueue, setIsProcessingQueue] = useState(false);
   const [filterPattern, setFilterPattern] = useState<string>('ALL');
   const [isRecursiveCrawling, setIsRecursiveCrawling] = useState(false);
-  const [reviewingEntry, setReviewingEntry] = useState<DatasetEntry | null>(null);
+  // Entry opened in Manual review (from the overview, coverage or after an analysis).
+  const [reviewEntryId, setReviewEntryId] = useState<string | null>(null);
+  const openReview = (entry: DatasetEntry) => {
+    setReviewEntryId(entry.id);
+    onNavigate?.('review');
+  };
   const [crawlProgress, setCrawlProgress] = useState<{
     discovered: number;
     visited: number;
@@ -555,7 +587,7 @@ export default function DatasetCollection() {
             Modal.confirm({
               title: 'Review Labels?',
               content: `${result.medium} label(s) have medium confidence and may need review. Open review panel?`,
-              onOk: () => setReviewingEntry(entry),
+              onOk: () => openReview(entry),
             });
           }, 1000);
         }
@@ -660,7 +692,7 @@ export default function DatasetCollection() {
                 content (~200-1000 links)
               </li>
               <li>
-                <strong>🕷️ Full Website Crawl:</strong> Recursively follows ALL
+                <strong>Full website crawl:</strong> Recursively follows ALL
                 links to discover EVERY page on the website (comprehensive, may
                 take 10-30 minutes)
               </li>
@@ -672,7 +704,7 @@ export default function DatasetCollection() {
             </p>
           </div>
         ),
-        okText: '🕷️ Full Website Crawl',
+        okText: 'Full website crawl',
         cancelText: 'Deep Scan',
         onOk: async () => {
           await performRecursiveWebsiteCrawl(tab.id!, tab.url!);
@@ -927,7 +959,7 @@ export default function DatasetCollection() {
       const baseOrigin = startUrlObj.origin;
 
       Modal.confirm({
-        title: '🕷️ Full Website Crawl',
+        title: 'Full website crawl',
         width: 600,
         content: (
           <div style={{ marginTop: 16 }}>
@@ -959,7 +991,7 @@ export default function DatasetCollection() {
               </ul>
             </div>
             <p style={{ marginTop: 16, color: '#ff4d4f', fontSize: '12px' }}>
-              <strong>⚠️ Warning:</strong> This may take 10-30 minutes for large
+              <strong>Warning:</strong> This may take 10-30 minutes for large
               websites and will discover thousands of pages. Make sure you have
               enough API credits.
             </p>
@@ -1183,7 +1215,7 @@ export default function DatasetCollection() {
           Modal.success({
             title: stopCrawlRef.current
               ? '⏸️ Crawl Stopped Early'
-              : '✅ Full Website Crawl Complete!',
+              : 'Full website crawl complete',
             width: 700,
             content: (
               <div style={{ marginTop: 16 }}>
@@ -1746,53 +1778,92 @@ export default function DatasetCollection() {
     }
   };
 
-  const getSeverityColor = (severity?: string) => {
-    if (!severity) {
-      return 'default';
-    }
-    switch (severity.toLowerCase()) {
-      case 'critical':
-        return 'red';
-      case 'high':
-        return 'orange';
-      case 'medium':
-        return 'gold';
-      case 'low':
-        return 'blue';
-      default:
-        return 'default';
-    }
+  const stopCrawl = () => {
+    stopCrawlRef.current = true;
+    message.warning('Stopping after the current page finishes — discovered links will be processed.');
   };
 
-  const patternBreakdown = Object.entries(
-    statistics.categoryBreakdown || {},
-  ).sort((a, b) => b[1] - a[1]);
+  const saveVerifiedLabels = async (entry: DatasetEntry, verifiedLabels: VerifiedLabel[]) => {
+    const updatedEntry: DatasetEntry = {
+      ...entry,
+      verified_labels: verifiedLabels,
+      status: 'verified',
+    };
+    await storeDatasetEntry(updatedEntry);
+    await loadEntries();
+    message.success('Verified labels saved');
+  };
 
-  const patternFilterOptions = [
-    { label: 'All Patterns', value: 'ALL' },
-    ...patternBreakdown.map(([type]) => ({ label: type, value: type })),
-  ];
+  // Counts for the navigation badge.
+  useEffect(() => {
+    onSummary?.({
+      entries: entries.length,
+      toReview: entries.filter((e) => reviewStatus(e) === 'pending').length,
+    });
+  }, [entries, onSummary]);
+
+  const vm: DatasetViewModel = {
+    entries,
+    patternsOf: (entry) => effectivePatternsByEntry.get(entry.id) || [],
+    statistics,
+    readyState,
+    filterPattern,
+    setFilterPattern,
+    analyzing,
+    analyzeCurrentPage: () => void analyzeCurrentPage(),
+    handleBatchProcess,
+    handleAutoDiscoverLinks: () => void handleAutoDiscoverLinks(),
+    isProcessingQueue,
+    isRecursiveCrawling,
+    crawlProgress,
+    stopCrawl,
+    progress,
+    reloadEntries: () => void loadEntries(),
+    reviewEntryId,
+    openReview,
+    saveVerifiedLabels,
+    deleteEntry: handleDelete,
+    exportingBundle,
+    exports: {
+      trainingJson: () => void handleExportTrainingJson(),
+      fullJson: () => void handleExportFullJson(),
+      textJsonl: () => void handleExportTextOnly(),
+      bundleZip: () => void handleExportBundle(),
+      uiTars: () => void handleExportUITars(),
+      coco: () => void handleExportCOCO(),
+      yolo: () => void handleExportYOLO(),
+      annotatedImages: () => void handleExportAnnotatedImages(),
+      release: () => void handleExportRelease(),
+    },
+    clearAll: handleClear,
+    navigate: (s) => onNavigate?.(s),
+    openSettings: onOpenSettings,
+  };
 
   return (
     <div className="dataset-collection-container">
       {!readyState.isReady && readyState.errorMessage && (
-        <Alert
-          message="Configuration Required"
-          description={readyState.errorMessage}
-          type="warning"
-          showIcon
-          style={{ marginBottom: 16 }}
-          action={
-            <Button size="small" onClick={() => window.location.reload()}>
+        <div className="callout" role="status">
+          <WarningOutlined />
+          <div>
+            <strong>Configuration required</strong>
+            {readyState.errorMessage}
+          </div>
+          {onOpenSettings ? (
+            <button type="button" className="button button-outline button-small callout-action" onClick={onOpenSettings}>
+              Open settings
+            </button>
+          ) : (
+            <button type="button" className="button button-outline button-small callout-action" onClick={() => window.location.reload()}>
               Refresh
-            </Button>
-          }
-        />
+            </button>
+          )}
+        </div>
       )}
 
-      {/* Crawl Progress Modal */}
+      {/* Crawl progress modal (shown while links are being discovered). */}
       <Modal
-        title="🕷️ Auto Crawling Website..."
+        title="Auto crawling website…"
         open={showCrawlModal}
         closable={false}
         maskClosable={false}
@@ -1812,531 +1883,36 @@ export default function DatasetCollection() {
       >
         {crawlProgress ? (
           <div>
-            <p>The extractor is currently exploring the website structure to discover relevant pages.</p>
-            <div style={{ background: '#f5f5f5', padding: '16px', borderRadius: '8px', marginTop: '16px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontWeight: 500 }}>Pages Visited:</span>
-                <span style={{ color: '#1890ff', fontWeight: 'bold' }}>{crawlProgress.visited}</span>
+            <p className="panel-note">The extractor is exploring the website structure to discover relevant pages.</p>
+            <div className="stat-row">
+              <div>
+                <span>Visited</span>
+                <strong>{crawlProgress.visited}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontWeight: 500 }}>Links Discovered:</span>
-                <span style={{ color: '#52c41a', fontWeight: 'bold' }}>{crawlProgress.discovered}</span>
+              <div>
+                <span>Discovered</span>
+                <strong>{crawlProgress.discovered}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontWeight: 500 }}>Remaining in Queue:</span>
-                <span>{crawlProgress.queue}</span>
-              </div>
-            </div>
-            <div style={{ marginTop: '16px' }}>
-              <p style={{ fontSize: '12px', color: '#888', marginBottom: '4px' }}>Currently processing:</p>
-              <div style={{ 
-                fontSize: '11px', 
-                background: '#fafafa', 
-                padding: '8px', 
-                border: '1px solid #e8e8e8',
-                borderRadius: '4px',
-                wordBreak: 'break-all',
-                maxHeight: '60px',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis'
-              }}>
-                {crawlProgress.currentUrl}
+              <div>
+                <span>In queue</span>
+                <strong>{crawlProgress.queue}</strong>
               </div>
             </div>
+            <p className="panel-note" style={{ marginBottom: 4 }}>
+              Currently processing:
+            </p>
+            <div className="mono-line">{crawlProgress.currentUrl}</div>
           </div>
         ) : (
           <p>Initializing crawler...</p>
         )}
       </Modal>
 
-      <div className="dataset-header">
-        <Row gutter={16} style={{ marginBottom: 16 }}>
-          <Col span={6}>
-            <Statistic
-              title="Websites Scanned"
-              value={statistics.totalEntries}
-              prefix={<FileTextOutlined />}
-            />
-          </Col>
-          <Col span={6}>
-            <Statistic
-              title="Patterns Found"
-              value={statistics.totalPatterns}
-              prefix={<WarningOutlined />}
-            />
-          </Col>
-          <Col span={6}>
-            <Statistic
-              title="Prevalence Rate"
-              value={statistics.prevalenceRate}
-              suffix="%"
-              precision={1}
-              prefix={<CheckCircleOutlined />}
-            />
-          </Col>
-          <Col span={6}>
-            <Statistic
-              title="PK E-commerce"
-              value={statistics.pakistaniSitesScanned}
-            />
-          </Col>
-        </Row>
-
-        <Row gutter={16} style={{ marginBottom: 12 }}>
-          <Col span={12}>
-            <Card
-              size="small"
-              title="Pattern Counts"
-              bodyStyle={{ padding: 12 }}
-            >
-              {patternBreakdown.length === 0 ? (
-                <Text type="secondary">No patterns detected yet.</Text>
-              ) : (
-                <Space wrap>
-                  {patternBreakdown.map(([type, count]) => (
-                    <Tag key={type} color="blue">
-                      {type}: {count}
-                    </Tag>
-                  ))}
-                </Space>
-              )}
-            </Card>
-          </Col>
-          <Col span={12}>
-            <Card
-              size="small"
-              title="Filter by Pattern"
-              bodyStyle={{ padding: 12 }}
-            >
-              <Select
-                style={{ minWidth: 240 }}
-                options={patternFilterOptions}
-                value={filterPattern}
-                onChange={(v) => setFilterPattern(v)}
-              />
-            </Card>
-          </Col>
-        </Row>
-
-        <Space wrap>
-          <Button
-            type="primary"
-            icon={<PlayCircleOutlined />}
-            onClick={analyzeCurrentPage}
-            loading={analyzing}
-            disabled={!readyState.isReady}
-          >
-            Analyze Current Page
-          </Button>
-          <Button
-            icon={<FileTextOutlined />}
-            onClick={handleBatchProcess}
-            disabled={isProcessingQueue || !readyState.isReady}
-          >
-            Batch Process (Manual URLs)
-          </Button>
-          <Button
-            icon={<FileTextOutlined />}
-            onClick={handleAutoDiscoverLinks}
-            disabled={
-              isProcessingQueue || isRecursiveCrawling || !readyState.isReady
-            }
-          >
-            {isRecursiveCrawling
-              ? '🕷️ Crawling Website...'
-              : 'Batch Process (Auto Crawl)'}
-          </Button>
-          <Button
-            type="primary"
-            icon={<DownloadOutlined />}
-            onClick={handleExportTrainingJson}
-            disabled={entries.length === 0}
-          >
-            Export JSON (training)
-          </Button>
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={handleExportFullJson}
-            disabled={entries.length === 0}
-          >
-            Export JSON (full backup)
-          </Button>
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={handleExportTextOnly}
-            disabled={entries.length === 0}
-          >
-            Export Text Dataset (JSONL)
-          </Button>
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={handleExportBundle}
-            loading={exportingBundle}
-            disabled={entries.length === 0}
-          >
-            Export Bundle (ZIP)
-          </Button>
-          <Button
-            type="primary"
-            icon={<DownloadOutlined />}
-            onClick={handleExportUITars}
-            loading={exportingBundle}
-            disabled={entries.length === 0}
-            style={{ backgroundColor: '#52c41a', borderColor: '#52c41a' }}
-          >
-            Export UI-TARS Format
-          </Button>
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={handleExportCOCO}
-            loading={exportingBundle}
-            disabled={entries.length === 0}
-            style={{
-              backgroundColor: '#722ed1',
-              borderColor: '#722ed1',
-              color: '#fff',
-            }}
-          >
-            Export COCO Format
-          </Button>
-          <Button
-            type="primary"
-            icon={<DownloadOutlined />}
-            onClick={handleExportRelease}
-            loading={exportingBundle}
-            disabled={entries.length === 0}
-            title="COCO master + YOLO + journeys + splits by site + datasheet"
-          >
-            Release package
-          </Button>
-          <Button
-            icon={<DownloadOutlined />}
-            onClick={handleExportYOLO}
-            loading={exportingBundle}
-            disabled={entries.length === 0}
-            style={{
-              backgroundColor: '#eb2f96',
-              borderColor: '#eb2f96',
-              color: '#fff',
-            }}
-          >
-            Export YOLO Format
-          </Button>
-          <Button
-            icon={<EyeOutlined />}
-            onClick={handleExportAnnotatedImages}
-            loading={exportingBundle}
-            disabled={entries.length === 0}
-          >
-            Export Annotated Images
-          </Button>
-          <Button
-            danger
-            icon={<DeleteOutlined />}
-            onClick={handleClear}
-            disabled={entries.length === 0}
-          >
-            Clear All
-          </Button>
-        </Space>
-      </div>
-
-      <CollectionQueueCard disabled={!readyState.isReady} onEntriesAdded={() => void loadEntries()} />
-
-      <CoverageCard entries={entries} onOpenEntry={setReviewingEntry} onChanged={() => void loadEntries()} />
-
-      <KeyboardReview entries={entries} onSaved={() => void loadEntries()} />
-
-      <JourneyBatchCard disabled={!readyState.isReady} onEntriesAdded={() => void loadEntries()} />
-
-      <PriceWatchCard />
-
-      <EvaluationCard disabled={!readyState.isReady} />
-
-      {crawlProgress && (
-        <Card style={{ marginBottom: 16, border: '2px solid #ff4d4f', background: '#fff1f0' }}>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Text strong style={{ fontSize: '16px' }}>
-                🕷️ Full Website Crawl in Progress...
-              </Text>
-              <Button
-                danger
-                type="primary"
-                size="large"
-                onClick={() => {
-                  stopCrawlRef.current = true;
-                  message.warning('⏸ Stopping after current page finishes — discovered links will be processed.');
-                }}
-                style={{ fontWeight: 'bold', fontSize: '14px' }}
-              >
-                ⏹ STOP & PROCESS NOW
-              </Button>
-            </div>
-            <Row gutter={16}>
-              <Col span={8}>
-                <Statistic
-                  title="Links Discovered"
-                  value={crawlProgress.discovered}
-                  valueStyle={{ color: '#1890ff', fontSize: '28px' }}
-                />
-              </Col>
-              <Col span={8}>
-                <Statistic
-                  title="Pages Visited"
-                  value={crawlProgress.visited}
-                  valueStyle={{ color: '#52c41a', fontSize: '28px' }}
-                />
-              </Col>
-              <Col span={8}>
-                <Statistic
-                  title="Remaining in Queue"
-                  value={crawlProgress.queue}
-                  valueStyle={{ color: '#faad14', fontSize: '28px' }}
-                />
-              </Col>
-            </Row>
-            <Text
-              type="secondary"
-              style={{ fontSize: '12px', display: 'block', marginTop: 4 }}
-            >
-              <strong>Currently crawling:</strong>{' '}
-              {crawlProgress.currentUrl.length > 90
-                ? `${crawlProgress.currentUrl.substring(0, 90)}...`
-                : crawlProgress.currentUrl}
-            </Text>
-            <Text
-              type="secondary"
-              style={{ fontSize: '11px', display: 'block', color: '#ff4d4f' }}
-            >
-              ⚠️ Click "STOP & PROCESS NOW" at any time to halt crawling and immediately analyze all discovered links so far.
-            </Text>
-          </Space>
-        </Card>
-      )}
-
-
-      {progress && (
-        <Card style={{ marginBottom: 16 }}>
-          <Progress
-            percent={Math.round((progress.current / progress.total) * 100)}
-            status="active"
-          />
-          <Space direction="vertical" style={{ width: '100%', marginTop: 8 }}>
-            <Text strong>
-              Processing {progress.current} of {progress.total}
-            </Text>
-            <Text
-              type="secondary"
-              style={{ fontSize: '12px', display: 'block' }}
-            >
-              {progress.status}
-            </Text>
-            <Text
-              type="secondary"
-              style={{ fontSize: '12px', display: 'block' }}
-            >
-              {progress.url}
-            </Text>
-          </Space>
-        </Card>
-      )}
-
-      {entries.length === 0 ? (
-        <Empty
-          description="No dataset entries yet. Click 'Analyze Current Page' to start collecting data."
-          image={Empty.PRESENTED_IMAGE_SIMPLE}
-        />
-      ) : (
-        <List
-          dataSource={filteredEntries}
-          rowKey={(entry) => entry.id}
-          pagination={{ pageSize: 8, showSizeChanger: false }}
-          renderItem={(entry) => (
-            <List.Item>
-              <Card style={{ width: '100%' }}>
-                <div className="entry-header">
-                  <div>
-                    <Text strong>
-                      {entry.metadata?.pageTitle || 'Untitled'}
-                    </Text>
-                    <br />
-                    <Text type="secondary" style={{ fontSize: '12px' }}>
-                      {entry.url}
-                    </Text>
-                    <br />
-                    <Text type="secondary" style={{ fontSize: '12px' }}>
-                      {dayjs(entry.timestamp).format('YYYY-MM-DD HH:mm:ss')}
-                    </Text>
-                  </div>
-                  <Space>
-                    <Button
-                      danger
-                      size="small"
-                      icon={<DeleteOutlined />}
-                      onClick={() => handleDelete(entry.id)}
-                    >
-                      Delete
-                    </Button>
-                  </Space>
-                </div>
-
-                {(() => {
-                  const effectivePatterns =
-                    effectivePatternsByEntry.get(entry.id) || [];
-                  return effectivePatterns.length === 0 ? (
-                    <Tag color="green">No dark patterns detected</Tag>
-                  ) : (
-                    <div className="patterns-list">
-                      {effectivePatterns.map((pattern, idx) => (
-                      <Card
-                        key={idx}
-                        size="small"
-                        style={{ marginTop: 8 }}
-                        title={
-                          <Space>
-                            <Tag color={getSeverityColor(pattern.severity)}>
-                              {pattern.severity?.toUpperCase() || 'UNKNOWN'}
-                            </Tag>
-                            <Text strong>{pattern.type}</Text>
-                          </Space>
-                        }
-                      >
-                        {/* Image display removed for Text-First strategy */}
-
-                        <div style={{ display: 'grid', gap: 6 }}>
-                          <div>
-                            <Text strong>Location: </Text>
-                            <Text type="secondary">{pattern.location || '—'}</Text>
-                          </div>
-
-                          <div>
-                            <Text strong>Description: </Text>
-                            <Paragraph
-                              style={{ margin: 0 }}
-                              ellipsis={{ rows: 2, expandable: true, symbol: 'more' }}
-                            >
-                              {pattern.description || '—'}
-                            </Paragraph>
-                          </div>
-
-                          <div>
-                            <Text strong>Evidence: </Text>
-                            <Paragraph
-                              style={{
-                                margin: 0,
-                                fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-                                fontSize: 12,
-                                background: '#fafafa',
-                                border: '1px solid #f0f0f0',
-                                borderRadius: 6,
-                                padding: '8px 10px',
-                                whiteSpace: 'pre-wrap',
-                                wordBreak: 'break-word',
-                              }}
-                              ellipsis={{ rows: 3, expandable: true, symbol: 'more' }}
-                            >
-                              {pattern.evidence || '—'}
-                            </Paragraph>
-                          </div>
-                        </div>
-                        {pattern.confidence !== undefined && (
-                          <Text
-                            type="secondary"
-                            style={{ fontSize: '12px', display: 'block' }}
-                          >
-                            Confidence: {(pattern.confidence * 100).toFixed(0)}%
-                          </Text>
-                        )}
-                        {pattern.bbox && pattern.bbox.length === 4 && (
-                          <Text
-                            type="secondary"
-                            style={{
-                              fontSize: '12px',
-                              display: 'block',
-                              marginTop: 4,
-                            }}
-                          >
-                            Bounding Box: [{pattern.bbox.join(', ')}]
-                          </Text>
-                        )}
-                      </Card>
-                    ))}
-                  </div>
-                  );
-                })()}
-                {entry.journey && (
-                  <div style={{ marginTop: 8 }}>
-                    <Space size={4} wrap>
-                      <Tag color="geekblue">
-                        Journey {entry.journey.scriptId} · step {entry.journey.stepIndex + 1}/{entry.journey.stepCount}
-                      </Tag>
-                      {entry.journey.milestones.map((m) => (
-                        <Tag key={m}>{m}</Tag>
-                      ))}
-                    </Space>
-                    {entry.journey.flowFindings.map((f) => (
-                      <Text key={f.id} style={{ fontSize: 12, display: 'block', marginTop: 4 }}>
-                        <Tag color={f.strength === 'proven' ? 'red' : 'gold'}>{f.category}</Tag>
-                        {f.title}
-                      </Text>
-                    ))}
-                  </div>
-                )}
-                <div style={{ marginTop: 8 }}>
-                  <Space>
-                    <Tag color={entry.status === 'verified' ? 'green' : entry.status === 'auto' ? 'blue' : 'default'}>
-                      Status: {entry.status || 'raw'}
-                    </Tag>
-                    {entry.auto_labels && (
-                      <Tag>Auto: {entry.auto_labels.length}</Tag>
-                    )}
-                    {entry.verified_labels && (
-                      <Tag color="green">Verified: {entry.verified_labels.filter((v) => v.verified).length}</Tag>
-                    )}
-                    <Button
-                      size="small"
-                      type="primary"
-                      icon={<EditOutlined />}
-                      onClick={() => setReviewingEntry(entry)}
-                      style={{ background: '#722ed1', borderColor: '#722ed1' }}
-                    >
-                      ✏️ Manual Label
-                    </Button>
-                  </Space>
-                </div>
-              </Card>
-            </List.Item>
-          )}
-        />
-      )}
-      {/* Label Review Panel */}
-      {reviewingEntry && (
-        <Modal
-          title="Review Auto-Generated Labels"
-          open={!!reviewingEntry}
-          onCancel={() => setReviewingEntry(null)}
-          footer={null}
-          width="90%"
-          style={{ top: 20 }}
-        >
-          <LabelReviewPanel
-            entry={reviewingEntry}
-            onSave={async (verifiedLabels) => {
-              const updatedEntry: DatasetEntry = {
-                ...reviewingEntry,
-                verified_labels: verifiedLabels,
-                status: 'verified',
-              };
-              await storeDatasetEntry(updatedEntry);
-              await loadEntries();
-              setReviewingEntry(null);
-              message.success('Verified labels saved');
-            }}
-            onCancel={() => setReviewingEntry(null)}
-          />
-        </Modal>
-      )}
+      {section === 'overview' && <Overview vm={vm} />}
+      {section === 'collect' && <Collect vm={vm} />}
+      {section === 'review' && <Review vm={vm} />}
+      {section === 'exports' && <Exports vm={vm} />}
+      {section === 'research' && <Research vm={vm} />}
 
       {showBboxEditor && editingEntry && (editingEntry.screenshot || editingEntry.viewport_screenshots) && (
         <Modal

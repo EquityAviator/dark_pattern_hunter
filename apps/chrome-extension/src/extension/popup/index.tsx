@@ -1,246 +1,193 @@
 /// <reference types="chrome" />
 /**
- * Popup shell — DPH-native.
+ * Side-panel app: the research workspace.
  *
- * The legacy visualizer/Midscene bootstrap (`useEnvConfig`,
- * `safeOverrideAIConfig`, MIDSCENE_* env keys, `EnvConfig` pill) is gone.
- * AI configuration now lives entirely in `@darkpatternhunter/configuration`
- * (chrome.storage `dph-ai-*` keys); the popup only triggers the one-time
- * migration and shows the active model as a badge.
+ * Navigation and role gating are unchanged from the former popup shell:
+ * admins get the dataset screens, users and guests get Live guard and Settings;
+ * the screen is remembered in `localStorage['dph-popup-mode']`. AI configuration
+ * lives in `@darkpatternhunter/configuration` (chrome.storage `dph-ai-*`).
+ *
+ * The dataset screens (overview, collect, review, exports, research tools)
+ * are sections of one `DatasetCollection` instance, which stays mounted while
+ * you move between them, so a running crawl or batch keeps going.
  */
 import {
-  DatabaseOutlined,
-  MenuOutlined,
-  SafetyOutlined,
+  AppstoreOutlined,
+  AuditOutlined,
+  CloudDownloadOutlined,
+  ExperimentOutlined,
+  RadarChartOutlined,
+  SafetyCertificateOutlined,
   SettingOutlined,
 } from '@ant-design/icons';
-import { ConfigProvider, Dropdown, Tag, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
-import { SUPABASE_SESSION_STORAGE_KEY } from '../../lib/authConstants';
-import { getUserRole, restoreSession, type AppRole } from '../../lib/auth';
-import { getSupabaseAuthStorageKey } from '../../lib/supabaseClient';
-import { type AISettings, assessAISettings, loadAISettings } from '@darkpatternhunter/configuration';
-import DatasetCollection from '../dataset-collection';
+import { ConfigProvider } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { AppRole } from '../../lib/auth';
+import DatasetCollection, {
+  type DatasetSection,
+  type DatasetSummary,
+} from '../dataset-collection';
 import LiveGuard from '../live-guard';
-import { Settings } from '../settings';
+import { Settings, type SettingsTab } from '../settings';
+import { AppShell, type NavGroup } from '../shell/AppShell';
+import { workspaceTheme } from '../shell/theme';
+import { useWorkspaceSession } from '../shell/useWorkspaceSession';
+import '../shell/workspace.css';
+import '../shell/workspace-extra.less';
+import '../shell/workspace-polish.less';
 import './index.less';
 
 const STORAGE_KEY = 'dph-popup-mode';
-type PopupMode =
-  | 'dataset'
-  | 'live-guard'
-  | 'settings';
-const ADMIN_MODES: PopupMode[] = [
-  'dataset',
-  'live-guard',
-  'settings',
-];
-const USER_MODES: PopupMode[] = ['live-guard', 'settings'];
 
-function getAllowedModes(role: AppRole): PopupMode[] {
-  return role === 'admin' ? ADMIN_MODES : USER_MODES;
+type View = DatasetSection | 'live-guard' | 'settings';
+
+const DATASET_VIEWS: DatasetSection[] = [
+  'overview',
+  'collect',
+  'review',
+  'exports',
+  'research',
+];
+const ALL_VIEWS: View[] = [...DATASET_VIEWS, 'live-guard', 'settings'];
+
+function allowedViews(role: AppRole): View[] {
+  return role === 'admin' ? ALL_VIEWS : ['live-guard', 'settings'];
 }
 
-// Local theme (replaces the legacy visualizer's globalThemeConfig()).
-const popupThemeConfig = () => ({
-  token: {
-    colorPrimary: '#1677ff',
-    borderRadius: 6,
-  },
-});
+function isDatasetView(v: View): v is DatasetSection {
+  return (DATASET_VIEWS as string[]).includes(v);
+}
 
-function modelLabel(settings: AISettings | null): string {
-  if (!settings) return 'AI: not configured';
-  const a = assessAISettings(settings);
-  if (!a.configured || !a.spec || !settings.active) return `AI: ${a.reason ?? 'not configured'}`;
-  return `AI: ${a.spec.name} · ${settings.active.modelId}`;
+/** Saved mode → view (older builds saved `dataset`, `playground`, `bridge`, `recorder`). */
+function readSavedView(): View {
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if (raw && (ALL_VIEWS as string[]).includes(raw)) return raw as View;
+  if (
+    raw === 'dataset' ||
+    raw === 'playground' ||
+    raw === 'bridge' ||
+    raw === 'recorder'
+  )
+    return 'overview';
+  return 'overview';
 }
 
 export function PlaygroundPopup() {
-  const roleSyncInFlight = useRef(false);
-  const [role, setRole] = useState<AppRole>('guest');
-  const [aiConfig, setAiConfig] = useState<AISettings | null>(null);
-  const [currentMode, setCurrentMode] = useState<PopupMode>(() => {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw === 'playground' || raw === 'bridge' || raw === 'recorder') {
-      return 'dataset';
-    }
-    return (raw as PopupMode) || 'dataset';
-  });
+  const { role, email, ai, roleLoaded } = useWorkspaceSession();
+  const [view, setViewState] = useState<View>(readSavedView);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('account');
+  const [summary, setSummary] = useState<DatasetSummary | null>(null);
 
-  // Load (and lazily migrate) the AI config; refresh on storage changes.
-  useEffect(() => {
-    let cancelled = false;
-    const load = () => {
-      void loadAISettings().then((c) => {
-        if (!cancelled) setAiConfig(c);
-      });
-    };
-    load();
-    const listener = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      areaName: string,
-    ) => {
-      if (areaName === 'local' && Object.keys(changes).some((k) => k.startsWith('dph-ai-'))) {
-        load();
-      }
-    };
-    chrome.storage?.onChanged?.addListener(listener);
-    return () => {
-      cancelled = true;
-      chrome.storage?.onChanged?.removeListener(listener);
-    };
+  const setView = useCallback((v: View) => {
+    setViewState(v);
+    localStorage.setItem(STORAGE_KEY, v);
   }, []);
 
+  // Fall back to Live guard when the role does not allow the saved screen.
+  // Wait for the role: before it loads everyone looks like a guest, and an
+  // admin's saved screen must not be overwritten.
+  const allowed = allowedViews(role);
+  const effectiveView: View = allowed.includes(view) ? view : 'live-guard';
   useEffect(() => {
-    const loadRole = async (restore = true) => {
-      if (roleSyncInFlight.current) return;
-      roleSyncInFlight.current = true;
-      try {
-        if (restore) {
-          await restoreSession();
-        }
-        const roleRes = await getUserRole();
-        const r = roleRes.success ? roleRes.data ?? 'guest' : 'guest';
-        setRole(r);
-      } finally {
-        roleSyncInFlight.current = false;
-      }
-    };
-    loadRole(true);
-    const listener = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      areaName: string,
-    ) => {
-      // Prevent restoreSession -> storage update -> onChanged -> restoreSession loops.
-      if (areaName !== 'local') return;
-      const authKey = getSupabaseAuthStorageKey();
-      if (!changes[SUPABASE_SESSION_STORAGE_KEY] && !changes[authKey]) return;
-      loadRole(false);
-    };
-    chrome.storage?.onChanged?.addListener(listener);
-    return () => {
-      chrome.storage?.onChanged?.removeListener(listener);
-    };
-  }, []);
+    if (roleLoaded && !allowedViews(role).includes(view)) setView('live-guard');
+  }, [roleLoaded, role, view, setView]);
 
-  useEffect(() => {
-    const allowed = getAllowedModes(role);
-    if (!allowed.includes(currentMode)) {
-      const fallback = role === 'admin' ? 'dataset' : 'live-guard';
-      setCurrentMode(fallback);
-      localStorage.setItem(STORAGE_KEY, fallback);
-    }
-  }, [role, currentMode]);
-
-  const allItems = [
-    {
-      key: 'dataset',
-      icon: <DatabaseOutlined />,
-      label: 'Dataset Collection',
-      onClick: () => {
-        setCurrentMode('dataset');
-        localStorage.setItem(STORAGE_KEY, 'dataset');
-      },
+  const openSettings = useCallback(
+    (tab: SettingsTab) => {
+      setSettingsTab(tab);
+      setView('settings');
     },
-    {
-      key: 'live-guard',
-      icon: <SafetyOutlined />,
-      label: 'Live Guard',
-      onClick: () => {
-        setCurrentMode('live-guard');
-        localStorage.setItem(STORAGE_KEY, 'live-guard');
-      },
-    },
-    {
-      type: 'divider',
-    },
-    {
-      key: 'settings',
-      icon: <SettingOutlined />,
-      label: 'Settings',
-      onClick: () => {
-        setCurrentMode('settings');
-        localStorage.setItem(STORAGE_KEY, 'settings');
-      },
-    },
-  ];
-  const allowedModes = getAllowedModes(role);
-  const menuItems = allItems.filter(
-    (item: any) => item.type === 'divider' || allowedModes.includes(item.key as PopupMode),
+    [setView],
   );
 
-  const renderContent = () => {
-    if (role !== 'admin' && currentMode !== 'live-guard' && currentMode !== 'settings') {
-      return (
-        <div className="popup-content live-guard-mode">
-          <div className="module-container">
-            <LiveGuard />
-          </div>
-        </div>
-      );
-    }
-    if (currentMode === 'dataset') {
-      return (
-        <div className="popup-content dataset-mode">
-          <div className="module-container">
-            <DatasetCollection />
-          </div>
-        </div>
-      );
-    }
-    if (currentMode === 'live-guard') {
-      return (
-        <div className="popup-content live-guard-mode">
-          <div className="module-container">
-            <LiveGuard />
-          </div>
-        </div>
-      );
-    }
-    if (currentMode === 'settings') {
-      return (
-        <div className="popup-content settings-mode">
-          <div className="module-container">
-            <Settings role={role} />
-          </div>
-        </div>
-      );
-    }
-
-    return null;
-  };
+  const groups = useMemo<NavGroup<View>[]>(() => {
+    const isAdmin = role === 'admin';
+    const workspace: NavGroup<View> = {
+      heading: 'Workspace',
+      items: [
+        ...(isAdmin
+          ? [
+              {
+                view: 'overview' as const,
+                label: 'Dataset collection',
+                icon: <AppstoreOutlined />,
+              },
+              {
+                view: 'collect' as const,
+                label: 'Collect',
+                icon: <RadarChartOutlined />,
+              },
+            ]
+          : []),
+        {
+          view: 'live-guard',
+          label: 'Live guard',
+          icon: <SafetyCertificateOutlined />,
+          badge: 'Live',
+        },
+        { view: 'settings', label: 'Settings', icon: <SettingOutlined /> },
+      ],
+    };
+    if (!isAdmin) return [workspace];
+    return [
+      workspace,
+      {
+        heading: 'Shortcuts',
+        items: [
+          {
+            view: 'review',
+            label: 'Manual review',
+            icon: <AuditOutlined />,
+            badge:
+              summary && summary.toReview > 0
+                ? String(summary.toReview)
+                : undefined,
+          },
+          {
+            view: 'exports',
+            label: 'Exports',
+            icon: <CloudDownloadOutlined />,
+          },
+          {
+            view: 'research',
+            label: 'Research tools',
+            icon: <ExperimentOutlined />,
+          },
+        ],
+      },
+    ];
+  }, [role, summary]);
 
   return (
-    <ConfigProvider theme={popupThemeConfig()}>
-      <div className="popup-wrapper">
-        {/* top navigation bar */}
-        <div className="popup-nav">
-          <div className="nav-left">
-            <Dropdown
-              menu={{ items: menuItems as any }}
-              trigger={['click']}
-              placement="bottomLeft"
-              overlayClassName="mode-selector-dropdown"
-            >
-              <MenuOutlined className="nav-icon menu-trigger" />
-            </Dropdown>
-            <span className="nav-title">
-              {currentMode === 'dataset'
-                    ? 'Dataset Collection'
-                    : currentMode === 'live-guard'
-                      ? 'Live Guard'
-                      : 'Settings'}
-            </span>
-          </div>
-          <div className="nav-right">
-            <Tag color={aiConfig && assessAISettings(aiConfig).configured ? 'blue' : 'orange'}>{modelLabel(aiConfig)}</Tag>
-          </div>
-        </div>
-
-        {/* main content area */}
-        {renderContent()}
-      </div>
+    <ConfigProvider theme={workspaceTheme}>
+      <AppShell
+        groups={groups}
+        view={effectiveView}
+        onNavigate={setView}
+        onOpenSettings={openSettings}
+        role={role}
+        email={email}
+        ai={ai}
+      >
+        {isDatasetView(effectiveView) && (
+          <DatasetCollection
+            section={effectiveView}
+            onNavigate={setView}
+            onOpenSettings={() => openSettings('ai')}
+            onSummary={setSummary}
+          />
+        )}
+        {effectiveView === 'live-guard' && (
+          <LiveGuard onOpenSettings={() => openSettings('ai')} />
+        )}
+        {effectiveView === 'settings' && (
+          <Settings
+            role={role}
+            tab={settingsTab}
+            onTabChange={setSettingsTab}
+          />
+        )}
+      </AppShell>
     </ConfigProvider>
   );
 }

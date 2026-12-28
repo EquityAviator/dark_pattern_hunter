@@ -1,0 +1,628 @@
+/*
+ * Simplify-and-polish layer (loaded last). Calmer type scale, flat panels
+ * (border, no shadow), one type family, compact components for the
+ * simplified screens, and the antd controls inside embedded tools brought
+ * in line with the workspace.
+ */
+@accent: #d64a23;
+@accent-strong: #c74320;
+@accent-soft: #fff1ec;
+@ink: #17211e;
+@ink-2: #33453e;
+@muted: #6f7e77;
+@subtle: #8a9690;
+@line: #e5ebe7;
+@line-soft: #eef2ef;
+@fill: #f6f8f7;
+@rose: #c84d56;
+@rose-soft: #fbe8e9;
+
+/* ── Type scale: 21 / 15 / 13 / 12 / 11 ────────────────────────────────── */
+.dph-app {
+  font-optical-sizing: auto;
+
+  .page-header {
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+
+    h1 {
+      font: 650 22px/1.2 'DM Sans', sans-serif;
+      letter-spacing: -0.02em;
+      margin: 0;
+      color: @ink;
+      text-wrap: balance;
+    }
+
+    p {
+      color: @muted;
+      font-size: 12.5px;
+      margin: 4px 0 0;
+    }
+  }
+
+  .panel-header {
+    padding: 12px 16px;
+
+    h2 {
+      font: 600 14px 'DM Sans', sans-serif;
+      letter-spacing: -0.005em;
+    }
+  }
+
+  .title-icon {
+    color: @accent;
+  }
+
+  .review-toolbar h2 {
+    font: 600 16px 'DM Sans', sans-serif;
+    letter-spacing: -0.01em;
+  }
+
+  .section-kicker {
+    letter-spacing: 0.1em;
+    font-size: 10px;
+  }
+}
+
+/* ── Surfaces: borders mark objects; shadows are for floating layers ─── */
+.dph-app .panel,
+.dph-app .review-shell,
+.dph-app .metric-card {
+  border: 1px solid @line;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.dph-app .panel-header {
+  border-bottom-color: @line-soft;
+}
+
+.dph-app .panel-body {
+  padding: 14px 16px 16px;
+}
+
+.dph-app .panel-stack,
+.dph-app .section-gap {
+  gap: 14px;
+}
+
+.dph-app .section-gap {
+  margin-bottom: 14px;
+}
+
+.dph-app .main-content {
+  padding-top: 22px;
+}
+
+/* ── Buttons: medium weight, no glow ───────────────────────────────────── */
+.dph-app .button {
+  font-weight: 500;
+  font-size: 12.5px;
+  padding: 8px 13px;
+  border-radius: 8px;
+}
+
+.dph-app .button-primary {
+  box-shadow: none;
+
+  &:hover {
+    transform: none;
+  }
+}
+
+.dph-app .button-small {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
+.dph-app .text-button {
+  border: 0;
+  background: transparent;
+  color: @muted;
+  font: 500 12px 'DM Sans', sans-serif;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+
+  &:hover:not(:disabled),
+  &.active {
+    color: @accent;
+    background: @accent-soft;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.dph-app button:focus-visible,
+.dph-app [role='tab']:focus-visible {
+  outline: 2px solid @accent;
+  outline-offset: 2px;
+}
+
+/* ── Shell: menu button in the top bar on narrow widths ───────────────── */
+.dph-app .topbar-menu {
+  display: none;
+  font-size: 16px;
+  padding: 4px;
+  margin-right: 2px;
+}
+
+@media (max-width: 760px) {
+  .dph-app .topbar-menu {
+    display: inline-grid;
+  }
+
+  .dph-app .topbar {
+    height: 52px;
+    padding: 0 14px;
+  }
+
+  .dph-app .main-content {
+    padding: 18px 14px 32px;
+  }
+
+  .dph-app .page-header h1 {
+    font-size: 20px;
+  }
+
+  .dph-app .page-header .button,
+  .dph-app .page-header .review-counts {
+    margin-top: 12px;
+  }
+}
+
+/* ── Overview: stats strip, filter bar ─────────────────────────────────── */
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #fff;
+  border: 1px solid @line;
+  border-radius: 10px;
+  margin-bottom: 14px;
+
+  > div {
+    padding: 12px 14px;
+    min-width: 0;
+    border-left: 1px solid @line-soft;
+
+    &:first-child {
+      border-left: 0;
+    }
+  }
+
+  strong {
+    display: block;
+    font: 650 20px/1.2 'DM Sans', sans-serif;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: @ink;
+  }
+
+  span {
+    display: block;
+    font-size: 11.5px;
+    color: @ink-2;
+    margin-top: 2px;
+  }
+
+  em {
+    display: block;
+    font-style: normal;
+    font-size: 10.5px;
+    color: @subtle;
+    margin-top: 1px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 560px) {
+  .stat-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    > div:nth-child(3) {
+      border-left: 0;
+    }
+
+    > div:nth-child(n + 3) {
+      border-top: 1px solid @line-soft;
+    }
+  }
+}
+
+.dph-app .content-grid {
+  display: block;
+  margin-bottom: 14px;
+}
+
+.dph-app .pattern-list {
+  padding: 6px 10px 10px;
+}
+
+.dph-app .pattern-row {
+  grid-template-columns: minmax(110px, 0.9fr) 1fr 28px;
+  padding: 6px 6px;
+  font-size: 12.5px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid @line-soft;
+
+  .ant-select {
+    min-width: 150px;
+  }
+
+  &.filter-bar-more {
+    background: @fill;
+  }
+}
+
+.inline-range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: @muted;
+
+  .confidence-slider {
+    width: 130px;
+    margin: 0;
+  }
+}
+
+/* ── Scan card (Live guard, Collect, release export) ──────────────────── */
+.scan-card {
+  padding: 14px 16px;
+}
+
+.scan-card-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.scan-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+
+  > div {
+    min-width: 0;
+  }
+
+  strong {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: @ink;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.scan-target-icon {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: @accent;
+  background: @accent-soft;
+  font-size: 16px;
+}
+
+.scan-target-label {
+  display: block;
+  font-size: 11.5px;
+  color: @subtle;
+}
+
+.scan-card-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid @line-soft;
+}
+
+.dph-app .detection-panel .signal-list {
+  padding: 4px 16px 10px;
+}
+
+.dph-app .signal {
+  padding: 10px 0;
+  border-bottom: 1px solid @line-soft;
+
+  &:last-child {
+    border-bottom: 0;
+  }
+
+  &:hover,
+  &.signal-open {
+    background: transparent;
+  }
+}
+
+.dph-app .signal-head strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dph-app .signal-detail {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: @fill;
+}
+
+.dph-app .mode-switch {
+  margin-bottom: 14px;
+}
+
+/* ── Export list ───────────────────────────────────────────────────────── */
+.format-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  li {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 11px 16px;
+    border-bottom: 1px solid @line-soft;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+
+  strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    color: @ink;
+  }
+
+  span:not(.format-list-icon) {
+    display: block;
+    font-size: 11.5px;
+    color: @muted;
+    margin-top: 1px;
+  }
+}
+
+.format-list-icon {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: @ink-2;
+  background: @fill;
+  font-size: 15px;
+
+  &.danger {
+    color: @rose;
+    background: @rose-soft;
+  }
+}
+
+/* ── antd controls inside the workspace ───────────────────────────────── */
+.dph-app {
+  .ant-card {
+    border-radius: 10px;
+    border-color: @line;
+    box-shadow: none;
+  }
+
+  .ant-card .ant-card {
+    border-color: @line-soft;
+    background: #fcfdfc;
+  }
+
+  .ant-card-head-title {
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  .ant-typography {
+    line-height: 1.55;
+  }
+
+  .ant-typography-secondary {
+    color: @muted;
+  }
+
+  .ant-tag {
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 19px;
+    padding-inline: 7px;
+    border-color: transparent;
+    margin-inline-end: 4px;
+  }
+
+  .ant-tag-default,
+  .ant-tag:not([class*='ant-tag-'][class*='color']) {
+    border-color: @line-soft;
+  }
+
+  .ant-alert {
+    border: 0;
+    border-radius: 9px;
+  }
+
+  .ant-collapse {
+    border-color: @line;
+    background: transparent;
+
+    > .ant-collapse-item {
+      border-color: @line-soft;
+    }
+
+    .ant-collapse-content {
+      border-color: @line-soft;
+    }
+  }
+
+  .ant-collapse-ghost > .ant-collapse-item > .ant-collapse-header {
+    padding-inline: 0;
+  }
+
+  .ant-btn {
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  .ant-btn-default:disabled,
+  .ant-btn-dashed:disabled {
+    border-color: @line;
+  }
+
+  .ant-input,
+  .ant-input-affix-wrapper,
+  .ant-select-selector,
+  .ant-input-number {
+    font-family: 'DM Sans', sans-serif;
+  }
+
+  .ant-input::placeholder,
+  .ant-select-selection-placeholder {
+    color: #a5b0aa;
+  }
+
+  .ant-checkbox-wrapper,
+  .ant-radio-wrapper {
+    font-size: 12.5px;
+  }
+
+  .ant-segmented {
+    padding: 2px;
+    border-radius: 8px;
+  }
+
+  .ant-table-wrapper .ant-table {
+    font-size: 12px;
+  }
+}
+
+/* The journey panel and embedded tools open with a card of their own: inside
+   a workspace panel that card is the panel, so drop its frame. */
+.dph-app .panel-body > .ant-space-vertical > .ant-space-item:first-child > .ant-card {
+  border: 0;
+  background: transparent;
+
+  > .ant-card-body {
+    padding: 0;
+  }
+}
+
+/* Dropdowns render in a portal outside the shell. */
+.ant-select-dropdown {
+  padding: 4px;
+  border-radius: 10px;
+  font-family: 'DM Sans', sans-serif;
+
+  .ant-select-item {
+    border-radius: 6px;
+    font-size: 12.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dph-app *,
+  .dph-app *::before,
+  .dph-app *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Brand lockup hides its spans (prototype subtitle rule): keep the menu icon. */
+.dph-app .brand-lockup .topbar-menu .anticon {
+  display: inline-flex;
+}
+
+/* Label review inside the Review screen: the screen already names the page,
+   so the panel's own title, URL and instruction box are hidden; its
+   accepted / rejected counts stay. */
+.review-shell .label-review-panel > .ant-card > .ant-card-head .ant-card-head-title {
+  display: none;
+}
+
+.review-shell .label-review-panel > .ant-card > .ant-card-head {
+  min-height: 0;
+  padding: 0 0 10px;
+}
+
+.review-shell .label-review-panel > .ant-card > .ant-card-head .ant-card-extra {
+  margin-left: 0;
+}
+
+.review-shell
+  .label-review-panel
+  > .ant-card
+  > .ant-card-body
+  > .ant-space
+  > .ant-space-item:first-child:has(> .ant-card-type-inner) {
+  display: none;
+}
+
+/* Settings: the auth form brings its own heading inside the Account card. */
+.settings-card-body .auth-headline {
+  display: none;
+}
+
+/* Narrow top bar: keep the name on one line; the model status shrinks to its
+   dot (the model name is in its tooltip, the sidebar card and Settings). */
+.dph-app .brand-lockup strong {
+  white-space: nowrap;
+}
+
+@media (max-width: 440px) {
+  .dph-app .topbar-actions .sync-status.ai-status {
+    max-width: none;
+    padding: 6px;
+
+    .ai-status-text {
+      display: none;
+    }
+  }
+}
+
+/* Help and account menus are native <dialog open> elements: reset UA styles. */
+dialog.help-modal,
+dialog.account-menu {
+  position: static;
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  color: inherit;
+}
+
+dialog.help-modal {
+  border: 0;
+}
+

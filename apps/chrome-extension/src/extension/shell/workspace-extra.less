@@ -1,0 +1,975 @@
+/*
+ * Extension-specific additions to the research-workspace design system
+ * (workspace.css is the prototype stylesheet). Covers: side-panel scrolling,
+ * real-data components the prototype had no styles for, and antd components
+ * rendered inside the workspace.
+ */
+@accent: #d64a23;
+@ink: #17211e;
+@muted: #75847d;
+@subtle: #89958f;
+@border: #e3eae5;
+@soft: #f7faf8;
+@display: 'DM Sans', -apple-system, 'Segoe UI', sans-serif;
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #f5f7f6;
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  overflow: hidden;
+}
+
+/* ── Shell: the side panel scrolls inside main, not the page ─────────── */
+.dph-app.app-shell {
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  .topbar {
+    flex: none;
+  }
+
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .sidebar {
+    overflow-y: auto;
+  }
+
+  .main-content {
+    overflow-y: auto;
+    overflow-x: hidden;
+    max-width: none;
+    margin: 0;
+  }
+
+  .main-content > * {
+    max-width: 1120px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .main-content > .mobile-toolbar {
+    max-width: none;
+  }
+
+  .sidebar-user,
+  .plan-card {
+    width: 100%;
+    text-align: left;
+  }
+
+  .sidebar-user > div:not(.mini-avatar),
+  .plan-card > div:not(.plan-icon) {
+    min-width: 0;
+    flex: 1;
+
+    strong,
+    span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .avatar-initials {
+    font-size: 11px;
+    font-weight: 700;
+  }
+}
+
+/* AI status pill in the top bar (a button: opens Settings → AI model). */
+.ai-status {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  max-width: 190px;
+  padding: 4px 6px;
+  border-radius: 6px;
+
+  &:hover {
+    background: #f1f4f2;
+    color: @ink;
+  }
+
+  .ai-status-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &.not-ready .status-dot {
+    background: #d99a1e;
+    box-shadow: 0 0 0 3px #d99a1e22;
+  }
+}
+
+.drawer-scrim {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  /* The side panel always gets this layout: keep the AI status visible. */
+  .dph-app .topbar-actions .sync-status.ai-status {
+    display: flex;
+    max-width: 128px;
+  }
+
+  .dph-app .topbar-actions .icon-button {
+    display: inline-grid;
+  }
+
+  .dph-app .topbar-actions {
+    gap: 8px;
+  }
+
+  .dph-app .drawer-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    background: #16171766;
+  }
+
+  .dph-app .sidebar {
+    width: 252px;
+  }
+
+  .dph-app .mobile-toolbar {
+    margin-bottom: 18px;
+
+    span {
+      font-weight: 600;
+      color: #33453e;
+    }
+  }
+
+  .dph-app .metric-card {
+    min-height: 118px;
+    padding: 15px;
+  }
+
+  .dph-app .metric-value {
+    font-size: 23px;
+  }
+}
+
+/* ── Panels ───────────────────────────────────────────────────────────── */
+.panel-body {
+  padding: 16px 18px 18px;
+}
+
+.panel + .panel,
+.panel-stack > .panel + .panel {
+  margin-top: 18px;
+}
+
+.panel-stack {
+  display: grid;
+  gap: 18px;
+
+  > .panel + .panel {
+    margin-top: 0;
+  }
+}
+
+.section-gap {
+  margin-bottom: 18px;
+}
+
+.panel-note {
+  color: @muted;
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 0 0 12px;
+}
+
+.inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.button[disabled],
+.button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: none;
+}
+
+.button-danger {
+  color: #b42f27;
+  border: 1px solid #f0c9c4;
+  background: #fff;
+
+  &:hover {
+    background: #fff4f2;
+    border-color: #d0453c;
+  }
+}
+
+.button-small {
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 28px 18px;
+  color: @subtle;
+
+  .empty-state-icon {
+    font-size: 22px;
+    color: #b8c4be;
+    margin-bottom: 8px;
+  }
+
+  strong {
+    display: block;
+    color: #33453e;
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+
+  p {
+    margin: 0 auto;
+    max-width: 340px;
+    font-size: 12px;
+    line-height: 1.55;
+  }
+}
+
+.callout {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 16px;
+  color: #8a6420;
+  background: #fff8e8;
+  border: 1px solid #f3d991;
+
+  strong {
+    display: block;
+    color: #6f4f12;
+  }
+
+  &.error {
+    color: #9c3a33;
+    background: #fff3f1;
+    border-color: #f2c6c0;
+
+    strong {
+      color: #8a2a23;
+    }
+  }
+
+  .callout-action {
+    margin-left: auto;
+    flex: none;
+  }
+}
+
+/* Generic progress bar in the workspace palette. */
+.progress-track {
+  height: 7px;
+  border-radius: 99px;
+  background: #edf1ee;
+  overflow: hidden;
+
+  i {
+    display: block;
+    height: 100%;
+    background: @accent;
+    border-radius: inherit;
+    transition: width 0.3s ease;
+  }
+}
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin: 12px 0;
+
+  div {
+    background: @soft;
+    border: 1px solid #edf1ee;
+    border-radius: 9px;
+    padding: 10px;
+  }
+
+  span {
+    display: block;
+    color: @subtle;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-weight: 700;
+  }
+
+  strong {
+    display: block;
+    font: 600 20px @display;
+    margin-top: 2px;
+  }
+}
+
+.mono-line {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: @muted;
+  word-break: break-all;
+}
+
+/* ── Overview ─────────────────────────────────────────────────────────── */
+.pattern-list .pattern-row strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.metric-trend .anticon {
+  font-size: 10px;
+}
+
+.site-cell > div {
+  min-width: 0;
+
+  strong,
+  span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 210px;
+  }
+}
+
+.table-wrap .tag + .tag {
+  margin-left: 4px;
+}
+
+.table-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid #edf1ee;
+  color: @subtle;
+  font-size: 11px;
+}
+
+/* ── Collect ──────────────────────────────────────────────────────────── */
+.collect-hero {
+  min-height: 0;
+  padding: 28px;
+}
+
+.crawl-card {
+  border-color: #f2c6c0;
+  background: #fffaf9;
+}
+
+/* ── Review ───────────────────────────────────────────────────────────── */
+.review-picker {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+
+  .ant-select {
+    min-width: 220px;
+    flex: 1;
+  }
+}
+
+.review-body {
+  padding: 20px 24px 24px;
+}
+
+.evidence-shot {
+  position: relative;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid #e3e8e5;
+  background: #f1f4f2;
+  min-height: 160px;
+  display: grid;
+  place-items: center;
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+}
+
+.detail-list {
+  display: grid;
+  gap: 12px;
+}
+
+.detail-card {
+  border: 1px solid #e9eeeb;
+  border-radius: 10px;
+  padding: 14px;
+
+  .detail-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+
+    strong {
+      font-size: 13px;
+    }
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 92px 1fr;
+    gap: 6px 10px;
+    margin: 0;
+    font-size: 12px;
+  }
+
+  dt {
+    color: @subtle;
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0;
+    color: #33453e;
+    line-height: 1.5;
+    word-break: break-word;
+  }
+
+  .evidence-text {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    background: #fafcfb;
+    border: 1px solid #edf1ee;
+    border-radius: 6px;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+  }
+}
+
+/* Embedded existing review components: drop their own card chrome. */
+.embedded-tool > .ant-card {
+  border: 0;
+  box-shadow: none;
+  margin-bottom: 0 !important;
+  background: transparent;
+
+  > .ant-card-head {
+    display: none;
+  }
+
+  > .ant-card-body {
+    padding: 0;
+  }
+}
+
+/* ── Exports ──────────────────────────────────────────────────────────── */
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.export-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid #e3eae5;
+  border-radius: 11px;
+  padding: 15px;
+  background: #fff;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    border-color: #f0b8a6;
+    box-shadow: 0 4px 14px #d64a2314;
+  }
+
+  .format-icon {
+    width: 32px;
+    height: 32px;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    color: @accent;
+    background: #fff1ec;
+    font-size: 15px;
+  }
+
+  strong {
+    font-size: 13px;
+    margin-top: 4px;
+  }
+
+  span {
+    color: @muted;
+    font-size: 11px;
+    line-height: 1.5;
+    flex: 1;
+  }
+
+  .button {
+    margin-top: 8px;
+    align-self: flex-start;
+  }
+
+  &.featured {
+    border-color: #f0b8a6;
+    background: linear-gradient(180deg, #fff8f5 0%, #fff 70%);
+  }
+}
+
+.danger-zone {
+  border-color: #f2c6c0;
+
+  .panel-header h2 {
+    color: #9c3a33;
+  }
+}
+
+/* ── Live guard ───────────────────────────────────────────────────────── */
+.live-hero .live-copy .large-button[disabled] {
+  opacity: 0.55;
+}
+
+.live-hero-tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+
+  .ant-segmented {
+    background: #ffffff1f;
+    color: #d8e4de;
+  }
+
+  .ant-segmented-item-selected {
+    color: @accent;
+  }
+}
+
+@media (max-width: 760px) {
+  .live-hero-tools {
+    justify-content: center;
+  }
+}
+
+.button-ghost-light {
+  color: #e9f1ed;
+  border: 1px solid #ffffff3d;
+  background: transparent;
+
+  &:hover {
+    background: #ffffff14;
+  }
+}
+
+.signal .signal-detail .counter {
+  color: #2c7a52 !important;
+}
+
+.signal-meta-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.progress-log {
+  list-style: none;
+  margin: 0;
+  padding: 4px 18px 16px;
+
+  li {
+    position: relative;
+    padding: 6px 0 6px 18px;
+    font-size: 12px;
+    color: @subtle;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 2px;
+      top: 12px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #cfd8d3;
+    }
+
+    &.current {
+      color: @ink;
+
+      &::before {
+        background: @accent;
+        box-shadow: 0 0 0 3px #d64a2322;
+      }
+    }
+  }
+}
+
+.mode-switch {
+  margin-bottom: 18px;
+}
+
+/* ── Settings ─────────────────────────────────────────────────────────── */
+.settings-content .settings-card-body > .ant-card,
+.settings-content .settings-card-body .auth-card {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.settings-content .settings-card-body > .ant-card > .ant-card-head {
+  display: none;
+}
+
+.settings-content .settings-card-body > .ant-card > .ant-card-body {
+  padding: 0;
+}
+
+/* ── antd inside the workspace ────────────────────────────────────────── */
+.dph-app {
+  .ant-card {
+    border-radius: 12px;
+    border-color: @border;
+    box-shadow: 0 4px 16px #23433208;
+  }
+
+  .ant-card-head {
+    min-height: 46px;
+    border-bottom-color: #edf1ee;
+  }
+
+  .ant-card-head-title {
+    font-family: @display;
+    font-weight: 600;
+  }
+
+  .ant-card-small > .ant-card-head {
+    min-height: 42px;
+  }
+
+  .ant-btn {
+    box-shadow: none;
+  }
+
+  .ant-btn-primary:not(:disabled):hover {
+    background: #bb3d19;
+  }
+
+  .ant-tag {
+    border-radius: 6px;
+  }
+
+  .ant-statistic-content {
+    font-family: @display;
+  }
+
+  .ant-alert {
+    border-radius: 9px;
+  }
+
+  .ant-collapse {
+    border-radius: 10px;
+  }
+}
+
+/* ── Real-data states the prototype did not style ─────────────────────── */
+button.pattern-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 7px;
+  transition: background 0.15s ease;
+
+  &:hover {
+    background: @soft;
+  }
+
+  &.selected {
+    background: #fff1ec;
+
+    .bar-fill {
+      background: @accent;
+    }
+  }
+}
+
+.tag.tag-more {
+  color: #53645b;
+  background: #f0f3f1;
+  border-color: #e1e7e3;
+}
+
+.count-pill:not(.blue):not(.green):not(.red) {
+  color: #53645b;
+  background: #f0f3f1;
+}
+
+.live-chip.not-ready {
+  color: #9a6b12;
+  background: #fff4dc;
+
+  .status-dot {
+    background: #d99a1e;
+    box-shadow: 0 0 0 3px #d99a1e22;
+  }
+}
+
+.icon-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.embedded-coverage {
+  margin-top: 22px;
+}
+
+.review-shell .review-toolbar h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-shell .review-url {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-shell .label-review-panel > .ant-card {
+  max-height: none !important;
+  overflow: visible !important;
+  border: 0;
+  box-shadow: none;
+
+  > .ant-card-head {
+    padding: 0 0 8px;
+    border-bottom: 0;
+  }
+
+  > .ant-card-body {
+    padding: 0;
+  }
+}
+
+/* ── Narrow-width fixes (side panel ≈ 360–500 px) ─────────────────────── */
+/* Grid items default to min-width:auto and grow to their widest content. */
+.panel-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dph-app .panel,
+.dph-app .review-shell,
+.dph-app .metric-card {
+  min-width: 0;
+}
+
+.panel-body.embedded-tool {
+  overflow-x: auto;
+}
+
+.tag-green {
+  color: #2c8a5a;
+  background: #e7f5eb;
+  border: 1px solid #bfe5cc;
+}
+
+.review-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  button {
+    white-space: nowrap;
+    flex: none;
+  }
+}
+
+/* Review queue table: on narrow widths the time and confidence move under the URL. */
+.site-meta {
+  display: none !important;
+  color: @subtle;
+  font-size: 10px;
+  font-style: normal;
+  margin-top: 2px;
+}
+
+.score-ring.zero {
+  border-color: #e3ece6;
+}
+
+@media (max-width: 760px) {
+  .dph-app .metric-trend {
+    position: static;
+    margin-top: 6px;
+  }
+
+  .review-shell .label-review-panel .ant-col-12 {
+    flex: 0 0 100%;
+    max-width: 100%;
+  }
+
+  .review-shell .label-review-panel .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .review-shell .label-review-panel .ant-card-head-title {
+    white-space: normal;
+    overflow: visible;
+    flex-basis: 100%;
+  }
+
+  .review-shell .label-review-panel .ant-card-extra {
+    margin-left: 0;
+  }
+
+  .review-toolbar,
+  .review-body {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+
+  .review-shell .review-picker {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+
+  .review-tabs {
+    padding: 0 16px;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .activity-panel table th:nth-child(3),
+  .activity-panel table td:nth-child(3),
+  .activity-panel table th:nth-child(4),
+  .activity-panel table td:nth-child(4),
+  .activity-panel table th:nth-child(5),
+  .activity-panel table td:nth-child(5) {
+    display: none;
+  }
+
+  .activity-panel .site-meta {
+    display: block !important;
+  }
+
+  .activity-panel .site-cell > div strong,
+  .activity-panel .site-cell > div span {
+    max-width: 170px;
+  }
+}
+
+/* The prototype table keeps 700 px for its four columns; two remain below 520 px. */
+@media (max-width: 520px) {
+  .activity-panel table {
+    min-width: 0;
+  }
+}
+
+/* Label review (existing component) inside the narrow shell: let button rows wrap. */
+.review-shell .label-review-panel .ant-space-horizontal {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+/* ── Shell details the prototype left to browser defaults ─────────────── */
+.dph-app .sidebar {
+  overflow-x: hidden;
+}
+
+.dph-app .plan-card,
+.dph-app .sidebar-user {
+  background: transparent;
+  font: inherit;
+}
+
+.dph-app .plan-card {
+  background: #ffffff08;
+}
+
+.dph-app .plan-icon,
+.dph-app .mini-avatar {
+  flex: none;
+}
+
+.dph-app .plan-icon .anticon,
+.dph-app .sidebar-user > .anticon {
+  display: inline-flex;
+  margin: 0;
+  font-size: 14px;
+  color: inherit;
+}
+
+.dph-app .sidebar-user > .anticon {
+  margin-left: auto;
+  color: #81948b;
+}
+
+/* The prototype hides spans in the brand lockup (subtitle); keep the icon. */
+.dph-app .brand-lockup .brand-mark .anticon {
+  display: inline-flex;
+  font-size: 14px;
+}
+
+/* Signal card header is a real button (keyboard and screen readers). */
+.signal-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  .signal-info strong,
+  .signal-info span {
+    display: block;
+  }
+
+  .signal-info span {
+    color: @subtle;
+    font-size: 10px;
+    margin-top: 2px;
+  }
+}

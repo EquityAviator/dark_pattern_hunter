@@ -129,12 +129,8 @@ export default function CollectionQueueCard({
     <Card size="small" title="Collection queue" style={{ marginBottom: 16 }}>
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 0 }}>
-          Pages from the crawler, the batch dialog, auto-discover and the lists
-          below are collected one at a time in one work tab, at most one visit
-          per site every 20 s. A failed page is retried once after a minute.
-          Closing this panel or the browser only pauses the queue. A page
-          collected again replaces its earlier unreviewed entry; a reviewed
-          entry is never overwritten.
+          One page at a time, at most one visit per site every 20 s. Closing the
+          panel pauses the queue. Reviewed entries are never overwritten.
         </Paragraph>
         <Space.Compact style={{ width: '100%' }}>
           <Select

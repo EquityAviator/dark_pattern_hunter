@@ -1,6 +1,8 @@
-import { SettingOutlined } from '@ant-design/icons';
-import { Button, Card, ConfigProvider, Divider, Space, Spin, Typography, message, theme } from 'antd';
-import { useEffect, useState } from 'react';
+import { ApiOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
+import { Spin, message } from 'antd';
+import { type ReactNode, useEffect, useState } from 'react';
+import { initials, roleLabel } from '../shell/Overlays';
+import { PageHeader } from '../shell/ui';
 import { AuthSlideForms } from './auth-forms';
 import './index.less';
 import { ModelSettingsCard } from './model/ModelSettingsCard';
@@ -14,13 +16,47 @@ import {
   signUp,
 } from '../../lib/auth';
 
-const { Text } = Typography;
+export type SettingsTab = 'account' | 'ai';
 
 type SettingsProps = {
   role?: 'admin' | 'user' | 'guest';
+  /** Selected tab (controlled by the shell so other screens can deep-link). */
+  tab?: SettingsTab;
+  onTabChange?: (tab: SettingsTab) => void;
 };
 
-export function Settings({ role = 'guest' }: SettingsProps) {
+function SettingsCard({
+  icon,
+  title,
+  description,
+  children,
+}: {
+  readonly icon: ReactNode;
+  readonly title: string;
+  readonly description: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <section className="panel settings-card">
+      <div className="settings-card-header">
+        <span className="title-icon">{icon}</span>
+        <div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+        </div>
+      </div>
+      <div className="settings-card-body">{children}</div>
+    </section>
+  );
+}
+
+export function Settings({ role = 'guest', tab: controlledTab, onTabChange }: SettingsProps) {
+  const [localTab, setLocalTab] = useState<SettingsTab>(controlledTab ?? 'account');
+  const tab = controlledTab ?? localTab;
+  const setTab = (t: SettingsTab) => {
+    setLocalTab(t);
+    onTabChange?.(t);
+  };
   const canConfigureAi = role === 'admin' || role === 'user';
   const MIN_LOADING_MS = 800;
   const [isLoading, setIsLoading] = useState(true);
@@ -161,93 +197,114 @@ export function Settings({ role = 'guest' }: SettingsProps) {
     setAuthLoading(false);
   };
 
-  if (isLoading) {
-    return (
-      <Card bordered={false} style={{ textAlign: 'center', padding: '36px 0' }}>
-        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-          <Spin size="large" tip="Loading your account and AI settings..." />
-          <Text type="secondary">Loading settings...</Text>
-        </Space>
-      </Card>
-    );
-  }
+  const tabs: { key: SettingsTab; label: string; icon: ReactNode }[] = [
+    { key: 'account', label: 'Account', icon: <UserOutlined /> },
+    { key: 'ai', label: 'AI model', icon: <ApiOutlined /> },
+  ];
 
   return (
-    <Space direction="vertical" size="large" style={{ width: '100%' }}>
-      {/* Supabase Authentication */}
-      <ConfigProvider
-        theme={{
-          algorithm: theme.defaultAlgorithm,
-          token: {
-            colorBgBase: '#ffffff',
-            colorBgContainer: '#ffffff',
-          },
-        }}
-      >
-        <Card
-          title={
-            <Space>
-              <SettingOutlined />
-              <span>Account (Supabase)</span>
-            </Space>
-          }
-          bordered={false}
-          style={{ background: '#ffffff' }}
-          className="auth-card"
-        >
-          {currentUserEmail ? (
-            <Space direction="vertical" style={{ width: '100%' }} size="small">
-              <Text>
-                Signed in as <Text strong>{currentUserEmail}</Text>
-              </Text>
-              <Button onClick={handleAuthSignOut} loading={authLoading} danger block>
-                Log out
-              </Button>
-            </Space>
+    <>
+      <PageHeader
+        title="Settings"
+      />
+      <div className="settings-layout">
+        <div className="settings-tabs" role="tablist">
+          {tabs.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              className={`settings-tab ${tab === t.key ? 'active' : ''}`}
+              onClick={() => setTab(t.key)}
+            >
+              {t.icon} {t.label}
+            </button>
+          ))}
+        </div>
+        <div className="settings-content">
+          {isLoading ? (
+            <section className="panel">
+              <div className="empty-state">
+                <Spin />
+                <p style={{ marginTop: 12 }}>Loading your account and AI settings…</p>
+              </div>
+            </section>
+          ) : tab === 'account' ? (
+            <SettingsCard
+              icon={<UserOutlined />}
+              title="Account"
+              description="Researcher accounts also get the dataset tools."
+            >
+              {currentUserEmail ? (
+                <div className="account-row">
+                  <div className="account-avatar">{initials(currentUserEmail)}</div>
+                  <div>
+                    <strong>{currentUserEmail}</strong>
+                    <span>{roleLabel(role)}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => void handleAuthSignOut()}
+                    disabled={authLoading}
+                  >
+                    {authLoading ? 'Logging out…' : 'Log out'}
+                  </button>
+                </div>
+              ) : (
+                <div className="auth-card">
+                  <AuthSlideForms
+                    mode={authMode}
+                    onModeChange={setAuthMode}
+                    login={{
+                      email: authEmail,
+                      password: authPassword,
+                      rememberMe: authRememberMe,
+                      loading: authLoading,
+                      onEmailChange: setAuthEmail,
+                      onPasswordChange: setAuthPassword,
+                      onRememberMeChange: setAuthRememberMe,
+                      onSubmit: handleAuthSignIn,
+                      onGoogle: handleAuthGoogleSignIn,
+                      onForgotPassword: handleForgotPassword,
+                    }}
+                    signup={{
+                      email: authEmail,
+                      password: authPassword,
+                      confirmPassword: authSignupConfirmPassword,
+                      loading: authLoading,
+                      onEmailChange: setAuthEmail,
+                      onPasswordChange: setAuthPassword,
+                      onConfirmPasswordChange: setAuthSignupConfirmPassword,
+                      onSubmit: handleAuthSignUp,
+                      onGoogle: handleAuthGoogleSignIn,
+                    }}
+                  />
+                </div>
+              )}
+            </SettingsCard>
+          ) : canConfigureAi ? (
+            <SettingsCard
+              icon={<ApiOutlined />}
+              title="AI analysis"
+              description="Pick a provider and a model with vision."
+            >
+              <ModelSettingsCard />
+            </SettingsCard>
           ) : (
-            <Space direction="vertical" style={{ width: '100%' }} size="small">
-              <AuthSlideForms
-                mode={authMode}
-                onModeChange={setAuthMode}
-                login={{
-                  email: authEmail,
-                  password: authPassword,
-                  rememberMe: authRememberMe,
-                  loading: authLoading,
-                  onEmailChange: setAuthEmail,
-                  onPasswordChange: setAuthPassword,
-                  onRememberMeChange: setAuthRememberMe,
-                  onSubmit: handleAuthSignIn,
-                  onGoogle: handleAuthGoogleSignIn,
-                  onForgotPassword: handleForgotPassword,
-                }}
-                signup={{
-                  email: authEmail,
-                  password: authPassword,
-                  confirmPassword: authSignupConfirmPassword,
-                  loading: authLoading,
-                  onEmailChange: setAuthEmail,
-                  onPasswordChange: setAuthPassword,
-                  onConfirmPasswordChange: setAuthSignupConfirmPassword,
-                  onSubmit: handleAuthSignUp,
-                  onGoogle: handleAuthGoogleSignIn,
-                }}
-              />
-            </Space>
+            <SettingsCard
+              icon={<LockOutlined />}
+              title="AI analysis"
+              description="Limited account: AI settings are available only for admin and user roles."
+            >
+              <p className="panel-note" style={{ margin: 0 }}>
+                Sign in on the Account tab to configure the model.
+              </p>
+            </SettingsCard>
           )}
-        </Card>
-      </ConfigProvider>
-
-      <Divider />
-      {canConfigureAi ? (
-        <ModelSettingsCard />
-      ) : (
-        <Card bordered={false}>
-          <Text type="secondary">
-            Limited account: AI settings are available only for admin and user roles.
-          </Text>
-        </Card>
-      )}
-    </Space>
+        </div>
+      </div>
+    </>
   );
 }
