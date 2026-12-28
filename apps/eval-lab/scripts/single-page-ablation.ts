@@ -139,12 +139,16 @@ async function runMode(mode: string, targets: Target[]): Promise<{ entries: any[
 					})
 			)
 			const text = await queue.innerText()
-			const finished = /Queue finished|0 waiting/.test(text) && !/running/i.test(text.split('Note')[1] ?? '')
+			// "3 done · 1 waiting · 0 failed · 0 skipped": finished when every page has an outcome.
+			const n = (word: string) => Number(text.match(new RegExp(`(\\d+) ${word}`))?.[1] ?? 0)
+			const failed = n('failed') + n('skipped')
+			const finished = n('done') + failed >= targets.length
 			if (entries.length !== last) {
 				last = entries.length
 				log(mode, `${entries.length}/${targets.length} pages saved, ${Math.round((Date.now() - t0) / 60000)} min`)
 			}
-			if (entries.length >= targets.length || (finished && Date.now() - t0 > 60000) || Date.now() - t0 > 6 * 3600_000) {
+			if (finished || Date.now() - t0 > 6 * 3600_000) {
+				if (failed) log(mode, `${failed} pages failed or skipped`, text.slice(-1500).replace(/\s+/g, ' '))
 				return {
 					entries: entries.map((e) => ({ url: e.url, timestamp: e.timestamp, labels: (e.auto_labels ?? []).map((l: any) => ({ category: l.category, evidence: l.evidence, confidence: l.confidence })) })),
 					seconds: Math.round((Date.now() - t0) / 1000),
