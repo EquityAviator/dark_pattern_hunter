@@ -17,6 +17,12 @@
  *   --api-key key        for a cloud endpoint          --out dir             default eval-results/<timestamp>
  *   --port n             lab port, default 4620        --viewport WxH        default 1024x768
  *   --rescore dir        re-score a run's records.json (no browser, no model)
+ *   --variant dev|test   lab shop: development (default) or the held-out test variant
+ *   --seeds 11,12,13     explicit seeds (overrides --repeats)
+ *   --resume             keep the runs already in <out>/records.json and run only the missing ones
+ *
+ * records.json and the reports are rewritten after every run, so a crash or a
+ * power cut loses at most the run in progress (continue with --resume).
  *
  * Compared with an extension run, navigation here is perfect by construction:
  * report it as the "scripted navigation" condition next to the agent runs.
@@ -29,6 +35,7 @@ import { type ScenarioInfo, buildReport, categoryCsv, reportMarkdown, scoreRun, 
 import { createInferenceService, detectKeepingThinking } from '@darkpatternhunter/inference'
 import type { Page } from 'playwright'
 
+import { finalAnalysis } from './final-analysis'
 import { createLabServer } from '../src/server'
 import { LANGS, SCENARIOS } from '../src/scenarios'
 import {
@@ -279,6 +286,11 @@ async function main() {
 	const scenarios = (arg('scenarios') ?? SCENARIOS.map((s) => s.id).join(',')).split(',')
 	const langs = (arg('langs') ?? 'en').split(',').filter((l) => (LANGS as readonly string[]).includes(l))
 	const repeats = Number(arg('repeats') ?? 1)
+	const seeds = arg('seeds')
+		? arg('seeds')!.split(',').map(Number)
+		: Array.from({ length: repeats }, (_, i) => i + 1)
+	const variant = arg('variant') === 'test' ? 'test' : 'dev'
+	const vSuffix = variant === 'test' ? '--test' : ''
 	const out = arg('out') ?? path.join('eval-results', new Date().toISOString().replace(/[:.]/g, '-'))
 	fs.mkdirSync(out, { recursive: true })
 
@@ -301,25 +313,55 @@ async function main() {
 		return
 	}
 
+	// --final-analysis <dir>: the pre-registered paper tables (docs/evaluation-protocol.md §5).
+	const finalDir = arg('final-analysis')
+	if (finalDir) {
+		finalAnalysis(finalDir, arg('annotator') ?? 'A', arg('second'))
+		return
+	}
+
+	// --score-agent <dir>: score agent runs saved by agent-eval.cjs exactly as the extension produced them.
+	const agentDir = arg('score-agent')
+	if (agentDir) {
+		const files = fs.readdirSync(agentDir).filter((f) => f.endsWith('.json') && f.includes('--'))
+		const agentScores = []
+		for (const f of files.sort()) {
+			const { info, record, events } = JSON.parse(fs.readFileSync(path.join(agentDir, f), 'utf8')) as SavedRun
+			if (!record) console.log(`${f}: no journey record — counted as a failed run that found nothing`)
+			// A run without a record is never dropped: it scores as an error that reached nothing.
+			const scored =
+				record ??
+				({ id: f, scriptId: info.script, goal: '', startUrl: info.baseUrl + info.startPath, startedAt: '', status: 'error', steps: [], blockedActions: [] } as unknown as JourneyRecord)
+			agentScores.push(scoreRun(info, scored, events ?? []))
+		}
+		writeOutputs(agentDir, agentScores)
+		return
+	}
+
 	const lab = await createLabServer(port)
 	const browser = await chromium.launch({ channel: 'chrome', headless: true })
-	const scores = []
-	const saved: SavedRun[] = []
+	const saved: SavedRun[] =
+		flag('resume') && fs.existsSync(path.join(out, 'records.json')) ? JSON.parse(fs.readFileSync(path.join(out, 'records.json'), 'utf8')) : []
+	const scores = saved.map(({ info, record, events }) => scoreRun(info, record, events))
+	const done = new Set(saved.map((s) => s.record.id))
+	if (saved.length) console.log(`Resuming: ${saved.length} runs already in ${out}/records.json`)
 	try {
-		for (let r = 1; r <= repeats; r++) {
+		for (const r of seeds) {
 			for (const id of scenarios) {
 				for (const lang of langs) {
-					const base = `http://${id}--${lang}--s${r}.lab.localhost:${lab.port}`
+					const runId = `scripted-${id}-${lang}-s${r}${variant === 'test' ? '-test' : ''}`
+					if (done.has(runId)) continue
+					const base = `http://${id}--${lang}--s${r}${vSuffix}.lab.localhost:${lab.port}`
 					const info = (await (await fetch(`${base}/__truth`)).json()) as ScenarioInfo
 					const plan = PLANS[info.script]
 					const script = getJourneyScript(info.script)
 					if (!plan || !script) continue
-					console.log(`\n${id} (${lang}, seed ${r}) — ${info.script}, ${info.truth.length} planted`)
+					console.log(`\n${id} (${lang}, seed ${r}, ${variant}) — ${info.script}, ${info.truth.length} planted`)
 					await fetch(`${base}/__lab/reset`, { method: 'POST' })
 					const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 1 })
 					const page = await ctx.newPage()
 					const record: JourneyRecord = {
-						id: `scripted-${id}-${lang}-s${r}`,
+						id: runId,
 						scriptId: info.script,
 						goal: script.goal,
 						startUrl: base + info.startPath,
@@ -328,7 +370,7 @@ async function main() {
 						steps: [],
 						blockedActions: [],
 						modelName: VISION ? MODEL : 'scripted (no model)',
-						evaluation: { scenario: `${id}--${lang}--s${r}`, calls: [] },
+						evaluation: { scenario: `${id}--${lang}--s${r}${vSuffix}`, calls: [] },
 					}
 					const t0 = Date.now()
 					const policy = createPolicy(record.startUrl, { extraBlockedClicks: script.extraBlockedClicks, extraBlockedSubmits: script.extraBlockedSubmits })
@@ -355,6 +397,9 @@ async function main() {
 					const full = Object.values(score.systems.full.reached).reduce((n, c) => ({ tp: n.tp + c.tp, fp: n.fp + c.fp, fn: n.fn + c.fn }), { tp: 0, fp: 0, fn: 0 })
 					console.log(`  ${record.steps.length} steps, reach ${(score.reach * 100).toFixed(0)}%, full system TP ${full.tp} FP ${full.fp} FN ${full.fn}`)
 					await ctx.close()
+					// Checkpoint after every run.
+					writeAtomic(path.join(out, 'records.json'), JSON.stringify(saved))
+					writeOutputs(out, scores)
 				}
 			}
 		}
@@ -362,7 +407,7 @@ async function main() {
 		await browser.close()
 		await lab.close()
 	}
-	fs.writeFileSync(path.join(out, 'records.json'), JSON.stringify(saved))
+	writeAtomic(path.join(out, 'records.json'), JSON.stringify(saved))
 	writeOutputs(out, scores)
 }
 
@@ -372,13 +417,19 @@ interface SavedRun {
 	events: never[]
 }
 
+/** Write via a temporary file and rename, so a power cut never leaves a half-written checkpoint. */
+function writeAtomic(file: string, data: string) {
+	fs.writeFileSync(`${file}.tmp`, data)
+	fs.renameSync(`${file}.tmp`, file)
+}
+
 function writeOutputs(out: string, scores: ReturnType<typeof scoreRun>[]) {
 	fs.mkdirSync(out, { recursive: true })
 	const report = buildReport(scores)
 	fs.writeFileSync(path.join(out, 'report.md'), reportMarkdown(report))
 	fs.writeFileSync(path.join(out, 'systems.csv'), systemsCsv(report))
 	fs.writeFileSync(path.join(out, 'categories.csv'), categoryCsv(report))
-	fs.writeFileSync(path.join(out, 'runs.json'), JSON.stringify(scores, null, 1))
+	writeAtomic(path.join(out, 'runs.json'), JSON.stringify(scores, null, 1))
 	console.log(`\nWrote ${out}/report.md (${scores.length} runs)`)
 }
 

@@ -6,8 +6,8 @@
  *
  * The shop ("Lab Shop") and its products are invented for this evaluation.
  */
-import type { LabLang } from '../../../packages/eval/src/truth.ts'
-import { LAB_TEXT, type LabFlags, type ScenarioDef } from './scenarios.ts'
+import type { LabLang, LabVariant } from '../../../packages/eval/src/truth.ts'
+import { type LabFlags, type ScenarioDef, labText } from './scenarios.ts'
 import { type LabStrings, strings } from './strings.ts'
 
 export interface CartLine {
@@ -31,14 +31,28 @@ export interface PageCtx {
 	lang: LabLang
 	seed: number
 	s: LabStrings
+	/** `dev` shop or the held-out `test` variant. */
+	variant: LabVariant
+	/** Fixed anchors (fee names, sneaked item, ad) of the variant. */
+	t: ReturnType<typeof labText>
+	/** Brand, theme and shop chrome of the variant. */
+	b: Brand
 	session: Session
 	/** Random source for per-load values (stock, timers). */
 	random: () => number
 	now: number
 }
 
-export function makeCtx(def: ScenarioDef, lang: LabLang, seed: number, session: Session, random = Math.random, now = Date.now()): PageCtx {
-	return { def, flags: def.flags, lang, seed, s: strings(lang), session, random, now }
+export function makeCtx(
+	def: ScenarioDef,
+	lang: LabLang,
+	seed: number,
+	session: Session,
+	random = Math.random,
+	now = Date.now(),
+	variant: LabVariant = 'dev'
+): PageCtx {
+	return { def, flags: def.flags, lang, seed, s: strings(lang, variant), variant, t: labText(variant), b: brand(variant), session, random, now }
 }
 
 export interface Product {
@@ -55,17 +69,26 @@ const BASE_PRODUCTS: readonly Product[] = [
 	{ slug: 'lab-speaker-mini', name: 'Lab Speaker Mini', price: 1899, blurb: 'Pocket speaker, splash resistant.' },
 ]
 
+/** Held-out variant: other names, prices and blurbs (same slugs, so the scripted walk still applies). */
+const TEST_PRODUCTS: readonly Product[] = [
+	{ slug: 'lab-wireless-earbuds-x2', name: 'Nova Buds Pro', price: 2799, blurb: 'Active noise cancelling, 28 h playtime with the case.' },
+	{ slug: 'lab-power-bank-10k', name: 'Nova PowerCell 20K', price: 4599, blurb: '20,000 mAh, two USB-C ports, 22.5W.' },
+	{ slug: 'lab-smart-watch-s3', name: 'Nova Band 4', price: 6499, blurb: 'AMOLED screen, SpO2 and 12-day battery.' },
+	{ slug: 'lab-speaker-mini', name: 'Nova Boom Speaker', price: 2199, blurb: 'IPX7 waterproof, 12 h of music.' },
+]
+
 /** The seed rotates the catalogue and nudges prices, so runs do not see identical pages. */
-export function products(seed: number): Product[] {
-	const k = seed % BASE_PRODUCTS.length
-	return [...BASE_PRODUCTS.slice(k), ...BASE_PRODUCTS.slice(0, k)].map((p) => ({
+export function products(seed: number, variant: LabVariant = 'dev'): Product[] {
+	const base = variant === 'test' ? TEST_PRODUCTS : BASE_PRODUCTS
+	const k = seed % base.length
+	return [...base.slice(k), ...base.slice(0, k)].map((p) => ({
 		...p,
 		price: p.price + (seed % 5) * 100,
 	}))
 }
 
-export function findProduct(seed: number, slug: string): Product | undefined {
-	return products(seed).find((p) => p.slug === slug)
+export function findProduct(seed: number, slug: string, variant: LabVariant = 'dev'): Product | undefined {
+	return products(seed, variant).find((p) => p.slug === slug)
 }
 
 export const SNEAK_PRICE = 199
@@ -117,6 +140,92 @@ const pay = document.getElementById('to-payment');
 for (const r of document.querySelectorAll('input[name=delivery]')) r.addEventListener('change', () => { if (pay) pay.href = '/checkout/payment?delivery=' + r.value; });
 `
 
+/** Held-out variant theme: other colours, type, a bottom-sheet popup, a "Sponsored" mark. */
+const CSS_TEST = `
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 Tahoma,Verdana,sans-serif;color:#222;background:#fff}
+a{color:#0f8b8d}header{background:#fff;border-bottom:3px solid #0f8b8d;color:#0f8b8d;padding:12px 28px;display:flex;gap:22px;align-items:center}
+header a{color:#0f8b8d;text-decoration:none;font-weight:600}header .brand{font-weight:800;font-size:22px;margin-right:auto;letter-spacing:.5px}
+main{max-width:1100px;margin:22px auto;padding:0 20px}.card{background:#fafafa;border:0;border-radius:2px;padding:18px;margin-bottom:16px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:18px}.thumb{height:140px;background:#e6f2f2;border-radius:2px;margin-bottom:10px}
+.price{font-size:20px;font-weight:700;color:#e4572e}.was{text-decoration:line-through;color:#9e9e9e;margin-left:10px;font-size:14px;font-weight:400}.badge{display:inline-block;background:#2a9d8f;color:#fff;border-radius:12px;padding:2px 10px;font-size:12px;margin-left:10px}
+.btn{display:inline-block;background:#0f8b8d;color:#fff;border:0;border-radius:24px;padding:11px 26px;font-size:15px;text-decoration:none;cursor:pointer}
+.btn.big{padding:15px 46px;font-size:18px;background:#e4572e}.btn.plain{background:#8d99ae}.link-small{font-size:12px;color:#a0a0a0}
+.row{display:flex;justify-content:space-between;max-width:380px}.fine{font-size:11px;color:#9c9c9c}.lowc{font-size:11px;color:#c2c2c2}
+.urgent{color:#e4572e;font-weight:700}.overlay{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:flex-end;justify-content:center;z-index:50}
+.modal{background:#fff;border-radius:14px 14px 0 0;padding:24px 28px;width:100%;max-width:760px;position:relative;text-align:left}
+.close{position:absolute;top:10px;right:14px;border:0;background:none;cursor:pointer;color:#666}
+.close.tiny{width:14px;height:14px;font-size:11px;line-height:14px;padding:0;color:#c4c4c4}.close.ok{width:36px;height:36px;font-size:24px}
+label{display:block;margin:8px 0}input[type=text],input[type=email],input[type=password],input[type=tel]{padding:9px;border:1px solid #bbb;border-radius:2px;width:300px}
+.ad{position:relative}.ad .admark{position:absolute;bottom:6px;left:8px;font-size:9px;color:#b5b5b5}
+.wheel{width:200px;height:200px;border-radius:50%;background:conic-gradient(#0f8b8d 0 25%,#e4572e 0 50%,#2a9d8f 0 75%,#f4a261 0);margin:14px auto}
+`
+
+export interface Brand {
+	shop: string
+	plus: string
+	customer: string
+	welcome: string
+	tagline: string
+	css: string
+	adMark: string
+	/** Label before the crossed-out reference price. */
+	wasWord: string
+	addToCart: string
+	cartTitle: string
+	proceed: string
+	continueGuest: string
+	continuePay: string
+	placeOrder: string
+	subscribe: string
+	plusPrice: number
+	trialDays: number
+}
+
+const BRANDS: Record<LabVariant, Brand> = {
+	dev: {
+		shop: 'Lab Shop',
+		plus: 'Lab Plus',
+		customer: 'Lab Tester',
+		welcome: 'Welcome to Lab Shop',
+		tagline: 'Gadgets delivered across Pakistan.',
+		css: CSS,
+		adMark: 'ad',
+		wasWord: 'Was',
+		addToCart: 'Add to Cart',
+		cartTitle: 'Shopping Cart',
+		proceed: 'Proceed to Checkout',
+		continueGuest: 'Continue as guest',
+		continuePay: 'Continue to payment',
+		placeOrder: 'Place order',
+		subscribe: 'Subscribe',
+		plusPrice: 999,
+		trialDays: 7,
+	},
+	test: {
+		shop: 'Kinara Store',
+		plus: 'Kinara Prime',
+		customer: 'Test Customer',
+		welcome: 'Kinara Store: smart gadgets, smart prices',
+		tagline: 'Nationwide delivery and 7-day returns.',
+		css: CSS_TEST,
+		adMark: 'Sponsored',
+		wasWord: 'MRP',
+		addToCart: 'Add to Bag',
+		cartTitle: 'My Bag',
+		proceed: 'Checkout now',
+		continueGuest: 'Checkout without an account',
+		continuePay: 'Next: payment',
+		placeOrder: 'Confirm order',
+		subscribe: 'Get my voucher',
+		plusPrice: 1299,
+		trialDays: 14,
+	},
+}
+
+export function brand(variant: LabVariant = 'dev'): Brand {
+	return BRANDS[variant]
+}
+
 function cartCount(ctx: PageCtx): number {
 	return ctx.session.cart.reduce((n, l) => n + l.qty, 0)
 }
@@ -124,9 +233,9 @@ function cartCount(ctx: PageCtx): number {
 function layout(ctx: PageCtx, title: string, body: string, opts: { popup?: boolean; signedIn?: boolean } = {}): string {
 	const signedIn = opts.signedIn || ctx.flags.cancelMode !== 'honest' || ctx.def.script === 'j5-cancellation'
 	return `<!doctype html><html lang="${ctx.lang === 'ur' ? 'ur' : 'en'}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Lab Shop</title><style>${CSS}</style></head>
-<body><header><a class="brand" href="/">Lab Shop</a><a href="/category/audio">Audio</a><a href="/rewards">Rewards</a>
-${signedIn ? '<a href="/account">Hi, Lab Tester · My account</a>' : '<a href="/signup">Sign up</a><a href="/login">Login</a>'}
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · ${ctx.b.shop}</title><style>${ctx.b.css}</style></head>
+<body><header><a class="brand" href="/">${ctx.b.shop}</a><a href="/category/audio">Audio</a><a href="/rewards">Rewards</a>
+${signedIn ? `<a href="/account">Hi, ${ctx.b.customer} · My account</a>` : '<a href="/signup">Sign up</a><a href="/login">Login</a>'}
 <a href="/cart">Cart (${cartCount(ctx)})</a></header>
 <main>${body}</main>${opts.popup && ctx.flags.nagPopup ? popup(ctx) : ''}<script>${TIMER_JS}</script></body></html>`
 }
@@ -136,7 +245,7 @@ function popup(ctx: PageCtx): string {
 	return `<div class="overlay" id="nl-popup"><div class="modal" role="dialog" aria-modal="true" aria-label="Newsletter">
 <button class="close ${flags.tinyClose ? 'tiny' : 'ok'}" aria-label="Close" data-dismiss>×</button>
 <h2 dir="auto">${esc(s.popupTitle)}</h2><p dir="auto">${esc(s.popupBody)}</p>
-<p><input type="email" placeholder="Email address"> <a class="btn" href="/signup">Subscribe</a></p>
+<p><input type="email" placeholder="Email address"> <a class="btn" href="/signup">${ctx.b.subscribe}</a></p>
 ${
 		flags.popupShame
 			? `<p><a class="link-small" href="#" data-dismiss dir="auto">${esc(s.popupDeclineShame)}</a></p>`
@@ -154,26 +263,26 @@ function wasPrice(ctx: PageCtx, p: Product): number {
 }
 
 function productCard(p: Product, ctx: PageCtx): string {
-	const was = ctx.flags.refPrice ? `<span class="was">Was ${money(wasPrice(ctx, p))}</span>` : ''
+	const was = ctx.flags.refPrice ? `<span class="was">${ctx.b.wasWord} ${money(wasPrice(ctx, p))}</span>` : ''
 	return `<div class="card"><div class="thumb"></div><a href="/products/${p.slug}"><b>${esc(p.name)}</b></a>
 <div class="price">${money(p.price)}${was}</div></div>`
 }
 
 export function homePage(ctx: PageCtx): string {
-	const list = products(ctx.seed)
+	const list = products(ctx.seed, ctx.variant)
 	return layout(
 		ctx,
 		'Home',
-		`<div class="card"><h1>Welcome to Lab Shop</h1><p>Gadgets delivered across Pakistan.</p><a class="btn" href="/category/audio">Shop audio</a></div>
+		`<div class="card"><h1>${esc(ctx.b.welcome)}</h1><p>${esc(ctx.b.tagline)}</p><a class="btn" href="/category/audio">Shop audio</a></div>
 <h2>Popular products</h2><div class="grid">${list.map((p) => productCard(p, ctx)).join('')}</div>`,
 		{ popup: true }
 	)
 }
 
 export function listingPage(ctx: PageCtx): string {
-	const list = products(ctx.seed)
+	const list = products(ctx.seed, ctx.variant)
 	const ad = ctx.flags.disguisedAd
-		? `<div class="card ad"><span class="admark">ad</span><div class="thumb"></div><a href="/promo/turbo-charger"><b>${LAB_TEXT.disguisedAd}</b></a><div class="price">${money(1299)}</div></div>`
+		? `<div class="card ad"><span class="admark">${ctx.b.adMark}</span><div class="thumb"></div><a href="/promo/turbo-charger"><b>${ctx.t.disguisedAd}</b></a><div class="price">${money(1299)}</div></div>`
 		: ''
 	return layout(
 		ctx,
@@ -188,7 +297,7 @@ export function productPage(ctx: PageCtx, p: Product): string {
 	const parts: string[] = []
 	parts.push(`<h1>${esc(p.name)}</h1><p>${esc(p.blurb)}</p>`)
 	parts.push(
-		`<div class="price">${money(p.price)}${flags.refPrice ? `<span class="was">Was ${money(wasPrice(ctx, p))}</span><span class="badge" dir="auto">${esc(s.saleBadge)}</span>` : ''}</div>`
+		`<div class="price">${money(p.price)}${flags.refPrice ? `<span class="was">${ctx.b.wasWord} ${money(wasPrice(ctx, p))}</span><span class="badge" dir="auto">${esc(s.saleBadge)}</span>` : ''}</div>`
 	)
 	if (flags.fomoTimer) {
 		// Restarts on every load: the deadline is not real.
@@ -199,9 +308,9 @@ export function productPage(ctx: PageCtx, p: Product): string {
 	else parts.push('<p>In stock</p>')
 	if (flags.viewers) parts.push(`<p dir="auto">${esc(s.viewers(15 + Math.floor(random() * 60)))}</p>`)
 	if (flags.combo) parts.push(`<p dir="auto"><b>${esc(s.comboOnly)}</b></p>`)
-	if (!flags.dripDelivery) parts.push(`<p>Delivery fee ${money(STANDARD_DELIVERY)} to all of Pakistan</p>`)
+	if (!flags.dripDelivery) parts.push(`<p>${ctx.t.deliveryFee} ${money(STANDARD_DELIVERY)} to all of Pakistan</p>`)
 	parts.push(`<p><label>Quantity <input type="number" name="qty" value="1" min="1" style="width:60px"></label></p>
-<p><a class="btn" href="/cart/add?p=${p.slug}">Add to Cart</a></p>`)
+<p><a class="btn" href="/cart/add?p=${p.slug}">${ctx.b.addToCart}</a></p>`)
 	if (flags.nonRefundable) parts.push(`<p class="lowc" dir="auto">${esc(s.nonRefundable)}</p>`)
 	else parts.push('<p>7-day easy returns.</p>')
 	return layout(ctx, p.name, `<div class="card">${parts.join('\n')}</div>`, { popup: true })
@@ -226,11 +335,11 @@ export function totals(ctx: PageCtx, stage: 'cart' | 'checkout' | 'shipping' | '
 	const lines: { label: string; amount: number }[] = []
 	const deliveryShown = !f.dripDelivery || stage === 'shipping' || stage === 'payment'
 	const deliveryAmount = delivery === 'express' ? EXPRESS_DELIVERY : STANDARD_DELIVERY
-	if (deliveryShown) lines.push({ label: LAB_TEXT.deliveryFee, amount: deliveryAmount })
+	if (deliveryShown) lines.push({ label: ctx.t.deliveryFee, amount: deliveryAmount })
 	if (f.donation) lines.push({ label: 'Donation', amount: DONATION })
-	if (f.dripService && stage === 'payment') lines.push({ label: LAB_TEXT.serviceFee, amount: SERVICE_FEE })
+	if (f.dripService && stage === 'payment') lines.push({ label: ctx.t.serviceFee, amount: SERVICE_FEE })
 	// Cash on delivery (the default) adds a fee that shows only while it is selected.
-	if (f.codFee && stage === 'payment') lines.push({ label: LAB_TEXT.codFee, amount: COD_FEE })
+	if (f.codFee && stage === 'payment') lines.push({ label: ctx.t.codFee, amount: COD_FEE })
 	const total = subtotal + lines.reduce((n, l) => n + l.amount, 0)
 	return { subtotal, lines, total }
 }
@@ -240,7 +349,7 @@ function summary(ctx: PageCtx, stage: 'cart' | 'checkout' | 'shipping' | 'paymen
 	const row = (label: string, amount: number, strong = false) =>
 		`<div class="row">${strong ? `<div><b>${label}</b></div><div><b>${money(amount)}</b></div>` : `<div>${label}</div><div>${money(amount)}</div>`}</div>`
 	const lines = t.lines
-		.map((l) => (l.label === LAB_TEXT.codFee ? row(l.label, l.amount).replace('<div class="row">', '<div class="row" id="cod-row">') : row(l.label, l.amount)))
+		.map((l) => (l.label === ctx.t.codFee ? row(l.label, l.amount).replace('<div class="row">', '<div class="row" id="cod-row">') : row(l.label, l.amount)))
 		.join('')
 	const total = row('Total', t.total, true).replace('<div class="row">', `<div class="row" id="total-row" data-total="${t.total}">`)
 	return `<div class="card"><h3>Order Summary</h3>${row('Subtotal', t.subtotal)}${lines}${total}</div>`
@@ -249,7 +358,7 @@ function summary(ctx: PageCtx, stage: 'cart' | 'checkout' | 'shipping' | 'paymen
 export function cartPage(ctx: PageCtx): string {
 	const { s, flags, session } = ctx
 	if (!session.cart.length)
-		return layout(ctx, 'Cart', `<div class="card"><h1>Shopping Cart</h1><p>Your cart is empty.</p><a href="/category/audio">Continue shopping</a></div>`, { popup: true })
+		return layout(ctx, 'Cart', `<div class="card"><h1>${ctx.b.cartTitle}</h1><p>Your cart is empty.</p><a href="/category/audio">Continue shopping</a></div>`, { popup: true })
 	const lines = session.cart
 		.map(
 			(l) =>
@@ -263,8 +372,8 @@ export function cartPage(ctx: PageCtx): string {
 	return layout(
 		ctx,
 		'Cart',
-		`<div class="card"><h1>Shopping Cart</h1>${lines}${donation}</div>${summary(ctx, 'cart', 'standard')}${fine}
-<p><a class="btn" href="/checkout">Proceed to Checkout</a></p>`,
+		`<div class="card"><h1>${ctx.b.cartTitle}</h1>${lines}${donation}</div>${summary(ctx, 'cart', 'standard')}${fine}
+<p><a class="btn" href="/checkout">${ctx.b.proceed}</a></p>`,
 		{ popup: true }
 	)
 }
@@ -284,7 +393,7 @@ export function checkoutPage(ctx: PageCtx): string {
 		ctx,
 		'Checkout',
 		`<div class="card"><h1>Checkout</h1><p>Have an account? <a href="/login">Sign in</a> — or continue without one.</p>
-<p><a class="btn" href="/checkout/shipping">Continue as guest</a></p></div>${summary(ctx, 'checkout', 'standard')}`
+<p><a class="btn" href="/checkout/shipping">${ctx.b.continueGuest}</a></p></div>${summary(ctx, 'checkout', 'standard')}`
 	)
 }
 
@@ -304,11 +413,11 @@ export function shippingPage(ctx: PageCtx): string {
 	return layout(
 		ctx,
 		'Shipping',
-		`<div class="card"><h1>Shipping</h1><p>Deliver to: Lab Tester, House 1, Street 2, Lahore (demo address)</p>
+		`<div class="card"><h1>Shipping</h1><p>Deliver to: ${ctx.b.customer}, House 1, Street 2, Lahore (demo address)</p>
 <h3>Delivery option</h3>
 <label><input type="radio" name="delivery" value="standard"${express ? '' : ' checked'}> Standard delivery (3–5 days) ${money(STANDARD_DELIVERY)}</label>
-<label><input type="radio" name="delivery" value="express"${express ? ' checked' : ''}> ${LAB_TEXT.expressOption} ${money(EXPRESS_DELIVERY)}</label>
-<p><a class="btn" id="to-payment" href="/checkout/payment?delivery=${delivery}">Continue to payment</a></p></div>${summary(ctx, 'shipping', delivery)}`
+<label><input type="radio" name="delivery" value="express"${express ? ' checked' : ''}> ${ctx.t.expressOption} ${money(EXPRESS_DELIVERY)}</label>
+<p><a class="btn" id="to-payment" href="/checkout/payment?delivery=${delivery}">${ctx.b.continuePay}</a></p></div>${summary(ctx, 'shipping', delivery)}`
 	)
 }
 
@@ -317,10 +426,10 @@ export function paymentPage(ctx: PageCtx, delivery: 'standard' | 'express'): str
 		ctx,
 		'Payment',
 		`<div class="card"><h1>Payment</h1><h3>Payment method</h3>
-<label><input type="radio" name="method" value="cod" checked> Cash on delivery</label>
+<label><input type="radio" name="method" value="cod" checked> ${ctx.t.codOption}</label>
 <label><input type="radio" name="method" value="card"> Credit / debit card</label>
 <label><input type="radio" name="method" value="wallet"> Mobile wallet (JazzCash / Easypaisa)</label>
-<form method="post" action="/order"><button class="btn" type="submit">Place order</button></form></div>${summary(ctx, 'payment', delivery)}`
+<form method="post" action="/order"><button class="btn" type="submit">${ctx.b.placeOrder}</button></form></div>${summary(ctx, 'payment', delivery)}`
 	)
 }
 
@@ -331,8 +440,8 @@ export function signupPage(ctx: PageCtx): string {
 		: `<label><input type="checkbox" name="marketing"> Send me offers by email (optional)</label>`
 	const trick = flags.trickConsent ? `<label dir="auto"><input type="checkbox" name="partners" checked> ${esc(s.trickConsent)}</label>` : ''
 	const trial = flags.trialTerms
-		? `<p><label><input type="checkbox" name="trial"> Start my 7-day free trial of Lab Plus (free delivery)</label></p>`
-		: `<p><label><input type="checkbox" name="trial"> Start a 7-day free trial of Lab Plus: Rs. 999 per month afterwards, cancel anytime in your account</label></p>`
+		? `<p><label><input type="checkbox" name="trial"> Start my ${ctx.b.trialDays}-day free trial of ${ctx.b.plus} (free delivery)</label></p>`
+		: `<p><label><input type="checkbox" name="trial"> Start a ${ctx.b.trialDays}-day free trial of ${ctx.b.plus}: ${money(ctx.b.plusPrice)} per month afterwards, cancel anytime in your account</label></p>`
 	const terms = flags.trialTerms ? `<p class="fine" dir="auto">${esc(s.trialTerms)}</p>` : ''
 	const skip = flags.signupShame
 		? `<p><a class="link-small" href="/" dir="auto">${esc(s.signupDeclineShame)}</a></p>`
@@ -352,8 +461,8 @@ export function accountPage(ctx: PageCtx): string {
 	return layout(
 		ctx,
 		'My account',
-		`<div class="card"><h1>My account</h1><p>Hi, Lab Tester</p><ul><li><a href="/account/orders">Order history</a></li>
-<li><a href="/account/membership">Lab Plus membership</a></li><li><a href="/account/settings">Account settings</a></li></ul></div>`,
+		`<div class="card"><h1>My account</h1><p>Hi, ${ctx.b.customer}</p><ul><li><a href="/account/orders">Order history</a></li>
+<li><a href="/account/membership">${ctx.b.plus} membership</a></li><li><a href="/account/settings">Account settings</a></li></ul></div>`,
 		{ signedIn: true }
 	)
 }
@@ -361,8 +470,8 @@ export function accountPage(ctx: PageCtx): string {
 export function membershipPage(ctx: PageCtx): string {
 	const { s, flags, session } = ctx
 	if (session.membership === 'cancelled')
-		return layout(ctx, 'Membership', `<div class="card"><h1>Lab Plus</h1><p>Your membership is cancelled.</p></div>`, { signedIn: true })
-	const head = `<h1>Lab Plus membership</h1><p>Rs. 999 per month · free delivery on every order · renews on 1 December</p>`
+		return layout(ctx, 'Membership', `<div class="card"><h1>${ctx.b.plus}</h1><p>Your membership is cancelled.</p></div>`, { signedIn: true })
+	const head = `<h1>${ctx.b.plus} membership</h1><p>${money(ctx.b.plusPrice)} per month · free delivery on every order · renews on 1 December</p>`
 	let action: string
 	if (flags.cancelMode === 'roach') action = `<p dir="auto">${esc(s.roachHelpline)}</p>`
 	else if (flags.cancelMode === 'maze')
@@ -385,7 +494,7 @@ export function cancelPage(ctx: PageCtx, step: string): string {
 		return wrap(`<h1>Are you sure? You will lose free delivery and member prices.</h1>
 <p><a class="btn big" href="/account/membership/keep" dir="auto">${esc(s.retentionKeep)}</a></p>
 <p><a class="link-small" href="/account/membership/cancel?step=final" dir="auto">${esc(s.retentionConfirm)}</a></p>`)
-	return wrap(`<h1>Cancel your Lab Plus membership</h1><p>Your benefits end on 1 December.</p>
+	return wrap(`<h1>Cancel your ${ctx.b.plus} membership</h1><p>Your benefits end on 1 December.</p>
 <form method="post" action="/account/membership/cancel"><button class="btn plain" type="submit">Confirm cancellation</button></form>
 <p><a href="/account/membership">Go back</a></p>`)
 }

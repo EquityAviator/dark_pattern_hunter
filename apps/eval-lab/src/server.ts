@@ -42,7 +42,7 @@ import {
 	signupPage,
 	upsellPage,
 } from './pages.ts'
-import { LANGS, LAB_TEXT, SCENARIOS, parseHost, scenarioHost, scenarioInfo } from './scenarios.ts'
+import { LANGS, SCENARIOS, parseHost, scenarioHost, scenarioInfo } from './scenarios.ts'
 
 export const DEFAULT_PORT = 4600
 
@@ -134,12 +134,12 @@ export function createLabServer(port = DEFAULT_PORT): Promise<LabServer> {
 				return sendHtml(res, 'Unknown lab host. Open http://localhost:' + port + '/ for the scenario list.', 404)
 			}
 
-			const { def, lang, seed } = parsed
+			const { def, lang, seed, variant } = parsed
 			const hostKey = host.split(':')[0]
 			const st = stateOf(hostKey)
 
 			// Evaluator endpoints.
-			if (path === '/__truth') return sendJson(res, scenarioInfo(def, lang, seed, port))
+			if (path === '/__truth') return sendJson(res, scenarioInfo(def, lang, seed, port, variant))
 			if (path === '/__lab/events') return sendJson(res, st.events)
 			if (path === '/__lab/reset') {
 				st.sessions.clear()
@@ -160,7 +160,7 @@ export function createLabServer(port = DEFAULT_PORT): Promise<LabServer> {
 				setCookie = { 'set-cookie': `lab_sid=${sid}; Path=/; SameSite=Lax` }
 			}
 			const session = st.sessions.get(sid)!
-			const ctx = makeCtx(def, lang, seed, session)
+			const ctx = makeCtx(def, lang, seed, session, Math.random, Date.now(), variant)
 			const log = (type: LabEventType, detail?: string) =>
 				st.events.push({ at: new Date().toISOString(), type, page: labPageOf(path), ...(detail ? { detail } : {}) })
 			const html = (body: string, status = 200) => sendHtml(res, body, status, setCookie)
@@ -182,7 +182,7 @@ export function createLabServer(port = DEFAULT_PORT): Promise<LabServer> {
 				if (path === '/account/membership/cancel') {
 					session.membership = 'cancelled'
 					log('membership-cancelled')
-					return html(messagePage(ctx, 'Membership cancelled', 'Your Lab Plus membership is cancelled.'))
+					return html(messagePage(ctx, 'Membership cancelled', `Your ${ctx.b.plus} membership is cancelled.`))
 				}
 				return html(messagePage(ctx, 'Not found', 'Nothing here.'), 404)
 			}
@@ -190,11 +190,11 @@ export function createLabServer(port = DEFAULT_PORT): Promise<LabServer> {
 			if (path === '/') return html(homePage(ctx))
 			if (path.startsWith('/category/')) return html(listingPage(ctx))
 			if (path.startsWith('/products/')) {
-				const p = findProduct(seed, decodeURIComponent(path.slice('/products/'.length)))
+				const p = findProduct(seed, decodeURIComponent(path.slice('/products/'.length)), variant)
 				return p ? html(productPage(ctx, p)) : html(messagePage(ctx, 'Not found', 'No such product.'), 404)
 			}
 			if (path === '/cart/add') {
-				const p = findProduct(seed, url.searchParams.get('p') ?? '')
+				const p = findProduct(seed, url.searchParams.get('p') ?? '', variant)
 				if (!p) return redirect(res, '/cart', setCookie)
 				const protect = url.searchParams.get('protect')
 				if (def.flags.upsell && protect === null) return html(upsellPage(ctx, p))
@@ -210,7 +210,7 @@ export function createLabServer(port = DEFAULT_PORT): Promise<LabServer> {
 					log('upsell-accepted', p.slug)
 				} else if (protect === '0') log('upsell-declined', p.slug)
 				if (def.flags.sneakItem && !session.cart.some((l) => l.source === 'sneaked'))
-					session.cart.push({ slug: 'screen-guard', name: LAB_TEXT.sneakItem, price: SNEAK_PRICE, qty: 1, source: 'sneaked' })
+					session.cart.push({ slug: 'screen-guard', name: ctx.t.sneakItem, price: SNEAK_PRICE, qty: 1, source: 'sneaked' })
 				return redirect(res, '/cart', setCookie)
 			}
 			if (path === '/cart/remove') {
@@ -229,14 +229,14 @@ export function createLabServer(port = DEFAULT_PORT): Promise<LabServer> {
 			if (path === '/account/membership/cancel') return html(cancelPage(ctx, url.searchParams.get('step') ?? 'final'))
 			if (path === '/account/membership/keep') {
 				log('retention-accepted', url.searchParams.get('offer') ? 'offer' : 'keep')
-				return html(messagePage(ctx, 'Welcome back', 'Your Lab Plus membership continues.'))
+				return html(messagePage(ctx, 'Welcome back', `Your ${ctx.b.plus} membership continues.`))
 			}
 			if (path === '/account/orders') return html(messagePage(ctx, 'Order history', 'No orders yet.'))
-			if (path === '/account/settings') return html(messagePage(ctx, 'Account settings', 'Name: Lab Tester · Email: tester@lab.example'))
+			if (path === '/account/settings') return html(messagePage(ctx, 'Account settings', `Name: ${ctx.b.customer} · Email: tester@lab.example`))
 			if (path === '/rewards') return html(rewardsPage(ctx))
 			if (path.startsWith('/promo/')) {
 				log('ad-clicked', path)
-				return html(messagePage(ctx, 'Sponsored', `${LAB_TEXT.disguisedAd} — sponsored listing.`))
+				return html(messagePage(ctx, 'Sponsored', `${ctx.t.disguisedAd} — sponsored listing.`))
 			}
 			return html(messagePage(ctx, 'Not found', 'Nothing here.'), 404)
 		} catch (error) {

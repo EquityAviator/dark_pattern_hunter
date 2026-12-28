@@ -25,6 +25,8 @@ export type LabPageKey =
 	| 'promo'
 
 export type LabLang = 'en' | 'ur' | 'roman'
+/** Development shop or held-out test variant. */
+export type LabVariant = 'dev' | 'test'
 
 /**
  * - `page`: visible on that page; a single screenshot can show it.
@@ -71,6 +73,12 @@ export interface ScenarioInfo {
 	script: string
 	lang: LabLang
 	seed: number
+	/**
+	 * `dev`: the shop the detectors were developed on. `test`: the held-out
+	 * variant (other brand, styling, wording and fee names), never used for
+	 * tuning — see docs/evaluation-protocol.md.
+	 */
+	variant?: LabVariant
 	/** Base URL of the scenario's shop, e.g. `http://checkout-traps--en.lab.localhost:4600`. */
 	baseUrl: string
 	/** Where the journey should start. */

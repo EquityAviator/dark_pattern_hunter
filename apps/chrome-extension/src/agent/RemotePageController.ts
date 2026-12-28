@@ -79,11 +79,29 @@ export class RemotePageController {
 				footer: '',
 			}
 		} else {
-			browserState = await sendMessage({
-				type: 'PAGE_CONTROL',
-				action: 'get_browser_state',
-				targetTabId: this.currentTabId,
-			})
+			// Right after a click opens a new page, the old page's script is gone and the
+			// new one may not answer yet: the reply is then an error or nothing. Wait and
+			// ask again instead of handing the agent a state without page content.
+			let reply: any = null
+			for (let attempt = 0; attempt < BROWSER_STATE_ATTEMPTS; attempt++) {
+				if (attempt) await new Promise((resolve) => setTimeout(resolve, BROWSER_STATE_RETRY_MS))
+				reply = await sendMessage({
+					type: 'PAGE_CONTROL',
+					action: 'get_browser_state',
+					targetTabId: this.currentTabId,
+				})
+				if (reply && typeof reply.content === 'string') break
+			}
+			browserState =
+				reply && typeof reply.content === 'string'
+					? reply
+					: {
+							url: await this.getCurrentUrl(),
+							title: await this.getCurrentTitle(),
+							header: '',
+							content: '(empty page. either current page is not readable or not loaded yet.)',
+							footer: '',
+						}
 		}
 
 		const sum = await this.tabsController.summarizeTabs()
@@ -201,14 +219,25 @@ export class RemotePageController {
 			}
 		}
 
-		return sendMessage({
+		const res = await sendMessage({
 			type: 'PAGE_CONTROL',
 			action: action,
 			targetTabId: this.currentTabId!,
 			payload,
 		})
+		if (res && typeof res === 'object' && typeof res.success === 'boolean')
+			return { success: res.success, message: String(res.message ?? res.error ?? '') }
+		// No reply: the page unloaded while the action ran (a click that opened a new page).
+		return {
+			success: true,
+			message: 'The page changed or started loading while this action ran. Check the new page before acting again.',
+		}
 	}
 }
+
+// The page script is injected at document_idle, which heavy shop pages reach late: ~15 s.
+const BROWSER_STATE_ATTEMPTS = 10
+const BROWSER_STATE_RETRY_MS = 1500
 
 interface DomActionReturn {
 	success: boolean

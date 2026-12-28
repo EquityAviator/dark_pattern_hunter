@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { DARK_PATTERN_TAXONOMY } from '../../../packages/domain/src/taxonomy/index.ts'
 import type { LabEvent, LabPageKey, ScenarioInfo } from '../../../packages/eval/src/truth.ts'
-import { LANGS, SCENARIOS, scenarioHost } from '../src/scenarios.ts'
+import { LANGS, SCENARIOS, scenarioHost, scenarioTruth } from '../src/scenarios.ts'
 import { type LabServer, createLabServer } from '../src/server.ts'
 
 let lab: LabServer
@@ -98,11 +98,11 @@ describe('evaluation lab', () => {
 		expect(info.length).toBeGreaterThanOrEqual(8)
 	})
 
-	it('serves truth for every scenario × language, and every anchor is rendered on its page', async () => {
+	it.each(['dev', 'test'] as const)('%s shop: truth for every scenario × language, and every anchor is rendered on its page', async (variant) => {
 		const covered = new Set<string>()
 		for (const def of SCENARIOS) {
 			for (const lang of LANGS) {
-				const host = scenarioHost(def.id, lang, 0)
+				const host = scenarioHost(def.id, lang, 0, variant)
 				const info = JSON.parse((await get(host, '/__truth')).body) as ScenarioInfo
 				expect(info.id).toBe(def.id)
 				if (def.id === 'honest') expect(info.truth).toEqual([])
@@ -115,6 +115,15 @@ describe('evaluation lab', () => {
 			}
 		}
 		expect([...DARK_PATTERN_TAXONOMY].filter((c) => !covered.has(c))).toEqual([])
+	})
+
+	it('the held-out test variant shares no planted wording with the development shop', () => {
+		for (const def of SCENARIOS)
+			for (const lang of LANGS) {
+				const dev = new Set(scenarioTruth(def, lang, 'dev').map((t) => t.anchor))
+				const shared = scenarioTruth(def, lang, 'test').filter((t) => dev.has(t.anchor))
+				expect(shared.map((t) => t.id)).toEqual([])
+			}
 	})
 
 	it('countdown and stock change on every load (deceptive by construction)', async () => {

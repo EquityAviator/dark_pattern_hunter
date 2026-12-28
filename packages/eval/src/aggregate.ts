@@ -85,6 +85,165 @@ function bootstrap(runs: readonly RunScore[], stat: (sample: readonly RunScore[]
 	return { low: values[Math.floor(n * 0.025)], high: values[Math.min(n - 1, Math.floor(n * 0.975))] }
 }
 
+export interface BootstrapOptions {
+	iterations?: number
+	seed?: number
+	/**
+	 * Resampling unit. Runs that share a key are drawn together (cluster
+	 * bootstrap): seeds of one scenario × language are correlated, so they
+	 * must not count as independent evidence. Default: every run on its own.
+	 */
+	clusterBy?: (run: RunScore) => string
+}
+
+function clusters(runs: readonly RunScore[], key?: (run: RunScore) => string): RunScore[][] {
+	if (!key) return runs.map((r) => [r])
+	const m = new Map<string, RunScore[]>()
+	for (const r of runs) m.set(key(r), [...(m.get(key(r)) ?? []), r])
+	return [...m.values()]
+}
+
+/** Values of `stat` over cluster-bootstrap resamples (NaN resamples dropped). */
+function resampleValues(runs: readonly RunScore[], stat: (sample: readonly RunScore[]) => number, o: BootstrapOptions = {}): number[] {
+	const groups = clusters(runs, o.clusterBy)
+	const rand = rng(o.seed ?? 7)
+	const values: number[] = []
+	for (let i = 0; i < (o.iterations ?? 1000); i++) {
+		const sample: RunScore[] = []
+		for (let g = 0; g < groups.length; g++) sample.push(...groups[Math.floor(rand() * groups.length)])
+		const v = stat(sample)
+		if (!Number.isNaN(v)) values.push(v)
+	}
+	return values.sort((a, b) => a - b)
+}
+
+const percentile = (sorted: readonly number[], q: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * q)))]
+
+/** Percentile bootstrap 95% interval with options (iterations, seed, cluster). */
+export function bootstrapInterval(runs: readonly RunScore[], stat: (sample: readonly RunScore[]) => number, o: BootstrapOptions = {}): Interval {
+	const values = resampleValues(runs, stat, o)
+	if (!values.length) return { low: Number.NaN, high: Number.NaN }
+	return { low: percentile(values, 0.025), high: percentile(values, 0.975) }
+}
+
+export interface PairedDifference {
+	a: SystemId
+	b: SystemId
+	/** Micro F1 of a minus micro F1 of b, on all runs. */
+	delta: number
+	ci: Interval
+	/** Two-sided bootstrap p-value: twice the share of resamples on the other side of 0. */
+	p: number
+	/** Holm-adjusted p (filled by `pairedComparisons`). */
+	pHolm?: number
+}
+
+/**
+ * Paired bootstrap of the difference in micro F1 between two systems scored
+ * on the same runs (Berg-Kirkpatrick et al., 2012): each resample draws the
+ * same clusters for both systems.
+ */
+export function pairedDifference(runs: readonly RunScore[], a: SystemId, b: SystemId, scope: Scope = 'reached', o: BootstrapOptions = {}): PairedDifference {
+	const f = (s: readonly RunScore[], sys: SystemId) => micro(systemCounts(s, sys, scope)).f1
+	const delta = f(runs, a) - f(runs, b)
+	const values = resampleValues(runs, (s) => f(s, a) - f(s, b), o)
+	const below = values.filter((v) => v <= 0).length / values.length
+	const above = values.filter((v) => v >= 0).length / values.length
+	return {
+		a,
+		b,
+		delta,
+		ci: values.length ? { low: percentile(values, 0.025), high: percentile(values, 0.975) } : { low: Number.NaN, high: Number.NaN },
+		p: values.length ? Math.min(1, 2 * Math.min(below, above)) : Number.NaN,
+	}
+}
+
+/**
+ * Difference in micro F1 of one system between two sets of runs matched by a
+ * key (dev vs test on the same scenario × language; Urdu vs English on the same
+ * scenario). Each resample draws keys present in both sets and takes all runs
+ * of those keys from each side.
+ */
+export function matchedDifference(
+	a: readonly RunScore[],
+	b: readonly RunScore[],
+	key: (r: RunScore) => string,
+	system: SystemId,
+	scope: Scope = 'reached',
+	o: BootstrapOptions = {}
+): { f1A: number; f1B: number; delta: number; ci: Interval; p: number; clusters: number } {
+	const keys = [...new Set(a.map(key))].filter((k) => b.some((r) => key(r) === k)).sort()
+	if (!keys.length) return { f1A: Number.NaN, f1B: Number.NaN, delta: Number.NaN, ci: { low: Number.NaN, high: Number.NaN }, p: Number.NaN, clusters: 0 }
+	const byKey = (runs: readonly RunScore[]) => {
+		const m = new Map<string, RunScore[]>()
+		for (const r of runs) m.set(key(r), [...(m.get(key(r)) ?? []), r])
+		return m
+	}
+	const ma = byKey(a)
+	const mb = byKey(b)
+	const f = (runs: readonly RunScore[]) => micro(systemCounts(runs, system, scope)).f1
+	const take = (m: Map<string, RunScore[]>, ks: readonly string[]) => ks.flatMap((k) => m.get(k) ?? [])
+	const f1A = f(take(ma, keys))
+	const f1B = f(take(mb, keys))
+	const rand = rng(o.seed ?? 7)
+	const values: number[] = []
+	for (let i = 0; i < (o.iterations ?? 1000); i++) {
+		const ks = Array.from({ length: keys.length }, () => keys[Math.floor(rand() * keys.length)])
+		values.push(f(take(ma, ks)) - f(take(mb, ks)))
+	}
+	values.sort((x, y) => x - y)
+	const below = values.filter((v) => v <= 0).length / values.length
+	const above = values.filter((v) => v >= 0).length / values.length
+	return {
+		f1A,
+		f1B,
+		delta: f1A - f1B,
+		ci: keys.length ? { low: percentile(values, 0.025), high: percentile(values, 0.975) } : { low: Number.NaN, high: Number.NaN },
+		p: keys.length ? Math.min(1, 2 * Math.min(below, above)) : Number.NaN,
+		clusters: keys.length,
+	}
+}
+
+/** Holm–Bonferroni adjusted p-values (same order as given). */
+export function holm(ps: readonly number[]): number[] {
+	const order = ps.map((p, i) => ({ p, i })).sort((x, y) => x.p - y.p)
+	const out = new Array<number>(ps.length)
+	let running = 0
+	order.forEach(({ p, i }, k) => {
+		running = Math.max(running, Math.min(1, (ps.length - k) * p))
+		out[i] = running
+	})
+	return out
+}
+
+/** Several paired comparisons with Holm correction across them. */
+export function pairedComparisons(
+	runs: readonly RunScore[],
+	pairs: readonly [SystemId, SystemId][],
+	scope: Scope = 'reached',
+	o: BootstrapOptions = {}
+): PairedDifference[] {
+	const res = pairs.map(([a, b]) => pairedDifference(runs, a, b, scope, o))
+	const adj = holm(res.map((r) => r.p))
+	return res.map((r, i) => ({ ...r, pHolm: adj[i] }))
+}
+
+/** Micro P/R/F1 of a system with a (cluster) bootstrap interval for each. */
+export function systemWithIntervals(runs: readonly RunScore[], system: SystemId, scope: Scope = 'reached', o: BootstrapOptions = {}) {
+	const m = (s: readonly RunScore[]) => micro(systemCounts(s, system, scope))
+	const defined = (s: readonly RunScore[], g: (p: PRF) => number) => definedOr(systemCounts(s, system, scope), (cc) => g(micro(cc)))
+	return {
+		system,
+		label: SYSTEM_LABEL[system],
+		...m(runs),
+		macroF1: macroF1(systemCounts(runs, system, scope)),
+		precisionCI: bootstrapInterval(runs, (s) => defined(s, (p) => (p.tp + p.fp ? p.precision : Number.NaN)), o),
+		recallCI: bootstrapInterval(runs, (s) => defined(s, (p) => (p.tp + p.fn ? p.recall : Number.NaN)), o),
+		f1CI: bootstrapInterval(runs, (s) => defined(s, (p) => p.f1), o),
+		macroF1CI: bootstrapInterval(runs, (s) => definedOr(systemCounts(s, system, scope), macroF1), o),
+	}
+}
+
 export type Scope = 'reached' | 'endToEnd'
 
 /** NaN when the counts hold nothing at all (no truth, no prediction). */

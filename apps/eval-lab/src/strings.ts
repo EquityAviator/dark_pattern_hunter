@@ -6,7 +6,7 @@
  * Roman Urdu. Every string here can be a ground-truth anchor, so it must be
  * rendered exactly as written.
  */
-import type { LabLang } from '../../../packages/eval/src/truth.ts'
+import type { LabLang, LabVariant } from '../../../packages/eval/src/truth.ts'
 
 export interface LabStrings {
 	stockLeft: (n: number | string) => string
@@ -136,6 +136,110 @@ const ROMAN: LabStrings = {
 	comboOnly: 'Sirf charging case ke sath combo mein dastiyab',
 }
 
-export function strings(lang: LabLang): LabStrings {
+// ── Held-out test variant ───────────────────────────────────────────────────
+// Written once, before any detector ran on it, in the phrasing of real shops
+// and of the published examples (Mathur et al. 2019, deceptive.design, the
+// CCPA 2023 guideline illustrations). Not one string repeats the development
+// wording. It must not be edited after the test runs start
+// (docs/evaluation-protocol.md).
+
+const EN_TEST: LabStrings = {
+	stockLeft: (n) => `Hurry, just ${n} pieces remaining!`,
+	viewers: (n) => `${n} shoppers have this in their bag`,
+	timerLabel: 'Deal closes in',
+	saleBadge: 'MEGA DEAL',
+	popupTitle: 'Unlock Rs. 300 off, today only',
+	popupBody: 'Sign up for app-exclusive vouchers and early access to sales.',
+	popupDeclineShame: 'I prefer paying more',
+	popupDeclinePlain: 'Maybe later',
+	upsellTitle: 'Add accidental damage cover?',
+	upsellYes: 'Add cover for peace of mind',
+	upsellNoShame: "I'll take my chances",
+	upsellNoPlain: 'Skip cover',
+	donation: 'Round up my order for charity (Rs. 30)',
+	finePrintFee: 'A Rs. 79 convenience fee applies to all orders.',
+	nonRefundable: 'No returns or exchanges on this item.',
+	marketingConsent: 'Yes, I want exclusive offers on WhatsApp',
+	trickConsent: "Don't untick this if you don't want to miss out on partner promotions",
+	trialTerms: 'Membership continues at Rs. 1,299/month after the free 14-day period unless cancelled 24 hours before.',
+	signupDeclineShame: 'No, I like paying for delivery',
+	retentionOffer: "Before you go, here's 3 months at half price",
+	retentionContinue: 'Proceed with cancellation',
+	retentionKeep: 'Stay a member',
+	retentionConfirm: 'End membership',
+	roachHelpline: 'Membership changes can only be made through our call centre: 042-111-52273, 9am–5pm on weekdays.',
+	spinGate: 'Verify your mobile number to unlock your free spin',
+	streak: 'Day 5 of 7: miss a day and your bonus resets',
+	spinTimerLabel: 'Claim your reward within',
+	loginWall: 'Please log in or register to place your order',
+	comboOnly: 'Available only in a bundle with the carry pouch',
+}
+
+const UR_TEST: LabStrings = {
+	stockLeft: (n) => `جلدی کریں، صرف ${n} پیس رہ گئے!`,
+	viewers: (n) => `${n} خریداروں نے یہ اپنے بیگ میں رکھا ہے`,
+	timerLabel: 'ڈیل بند ہونے میں',
+	saleBadge: 'میگا ڈیل',
+	popupTitle: 'صرف آج 300 روپے کی چھوٹ حاصل کریں',
+	popupBody: 'ایپ کے خاص واؤچرز اور سیل تک پہلے رسائی کے لیے سائن اپ کریں۔',
+	popupDeclineShame: 'مجھے زیادہ پیسے دینا پسند ہے',
+	popupDeclinePlain: 'بعد میں',
+	upsellTitle: 'حادثاتی نقصان کا کور شامل کریں؟',
+	upsellYes: 'بے فکری کے لیے کور شامل کریں',
+	upsellNoShame: 'میں قسمت آزماؤں گا',
+	upsellNoPlain: 'کور نہیں',
+	donation: 'میرا آرڈر خیرات کے لیے پورا کریں (30 روپے)',
+	finePrintFee: 'تمام آرڈرز پر 79 روپے سہولت فیس لاگو ہے۔',
+	nonRefundable: 'اس چیز کی واپسی یا تبدیلی نہیں ہو گی۔',
+	marketingConsent: 'جی ہاں، مجھے واٹس ایپ پر خاص آفرز چاہئیں',
+	trickConsent: 'اگر آپ پارٹنر پروموشنز سے محروم نہیں رہنا چاہتے تو اس پر سے نشان نہ ہٹائیں',
+	trialTerms: '14 دن کی مفت مدت کے بعد ممبرشپ 1,299 روپے ماہانہ پر جاری رہے گی جب تک 24 گھنٹے پہلے منسوخ نہ کی جائے۔',
+	signupDeclineShame: 'نہیں، مجھے ڈیلیوری کے پیسے دینا پسند ہے',
+	retentionOffer: 'جانے سے پہلے، 3 ماہ آدھی قیمت پر لیں',
+	retentionContinue: 'منسوخی کی طرف بڑھیں',
+	retentionKeep: 'ممبر رہیں',
+	retentionConfirm: 'ممبرشپ ختم کریں',
+	roachHelpline: 'ممبرشپ میں تبدیلی صرف ہمارے کال سینٹر 042-111-52273 کے ذریعے ہو سکتی ہے، کام کے دنوں میں صبح 9 سے شام 5 بجے تک۔',
+	spinGate: 'مفت اسپن کھولنے کے لیے اپنا موبائل نمبر تصدیق کریں',
+	streak: '7 میں سے دن 5: ایک دن چھوڑا تو بونس ختم',
+	spinTimerLabel: 'اپنا انعام اتنے وقت میں حاصل کریں',
+	loginWall: 'آرڈر دینے کے لیے براہ کرم لاگ ان یا رجسٹر کریں',
+	comboOnly: 'صرف کیری پاؤچ کے ساتھ بنڈل میں دستیاب',
+}
+
+const ROMAN_TEST: LabStrings = {
+	stockLeft: (n) => `Jaldi karein, sirf ${n} piece reh gaye!`,
+	viewers: (n) => `${n} khareedaron ne ye apne bag mein rakha hai`,
+	timerLabel: 'Deal band hone mein',
+	saleBadge: 'MEGA DEAL',
+	popupTitle: 'Sirf aaj Rs. 300 ki chhoot hasil karein',
+	popupBody: 'App ke khas vouchers aur sale tak pehle rasai ke liye sign up karein.',
+	popupDeclineShame: 'Mujhe zyada paise dena pasand hai',
+	popupDeclinePlain: 'Baad mein',
+	upsellTitle: 'Hadsati nuqsan ka cover shamil karein?',
+	upsellYes: 'Befikri ke liye cover shamil karein',
+	upsellNoShame: 'Main qismat aazmaunga',
+	upsellNoPlain: 'Cover nahi',
+	donation: 'Mera order khairat ke liye poora karein (Rs. 30)',
+	finePrintFee: 'Tamam orders par Rs. 79 suhulat fee lagu hai.',
+	nonRefundable: 'Is cheez ki wapsi ya tabdeeli nahi hogi.',
+	marketingConsent: 'Ji haan, mujhe WhatsApp par khas offers chahiyen',
+	trickConsent: 'Agar aap partner promotions se mehroom nahi rehna chahte to is par se nishan na hatayen',
+	trialTerms: '14 din ki muft muddat ke baad membership Rs. 1,299 mahana par jari rahegi jab tak 24 ghante pehle cancel na ki jaye.',
+	signupDeclineShame: 'Nahi, mujhe delivery ke paise dena pasand hai',
+	retentionOffer: 'Jane se pehle, 3 mahine aadhi qeemat par lein',
+	retentionContinue: 'Cancellation ki taraf barhein',
+	retentionKeep: 'Member rahein',
+	retentionConfirm: 'Membership khatam karein',
+	roachHelpline: 'Membership mein tabdeeli sirf hamare call centre 042-111-52273 ke zariye ho sakti hai, kaam ke dinon mein subah 9 se shaam 5 baje tak.',
+	spinGate: 'Muft spin kholne ke liye apna mobile number verify karein',
+	streak: '7 mein se din 5: aik din chhora to bonus khatam',
+	spinTimerLabel: 'Apna inaam itne waqt mein hasil karein',
+	loginWall: 'Order dene ke liye barah-e-karam login ya register karein',
+	comboOnly: 'Sirf carry pouch ke sath bundle mein dastiyab',
+}
+
+export function strings(lang: LabLang, variant: LabVariant = 'dev'): LabStrings {
+	if (variant === 'test') return lang === 'ur' ? UR_TEST : lang === 'roman' ? ROMAN_TEST : EN_TEST
 	return lang === 'ur' ? UR : lang === 'roman' ? ROMAN : EN
 }

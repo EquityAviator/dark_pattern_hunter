@@ -4,7 +4,7 @@
  * truth and the pages cannot drift apart (tests/lab.test.ts checks every
  * anchor is rendered).
  */
-import type { LabLang, LabPageKey, ScenarioInfo, TruthItem } from '../../../packages/eval/src/truth.ts'
+import type { LabLang, LabPageKey, LabVariant, ScenarioInfo, TruthItem } from '../../../packages/eval/src/truth.ts'
 import { strings } from './strings.ts'
 
 export interface LabFlags {
@@ -201,13 +201,30 @@ export const LAB_TEXT = {
 	codOption: 'Cash on delivery',
 } as const
 
+/** The same anchors in the held-out test variant (other fee names, item, ad and price label). */
+export const LAB_TEXT_TEST: { [K in keyof typeof LAB_TEXT]: string } = {
+	fakeWasPrice: 'MRP Rs. {n}',
+	sneakItem: 'Extended warranty (6 months)',
+	deliveryFee: 'Shipping charges',
+	serviceFee: 'Payment processing fee',
+	expressOption: 'Priority shipping (next day)',
+	disguisedAd: 'NovaCharge 45W Fast Charger',
+	codFee: 'COD charges',
+	codOption: 'Pay on delivery (COD)',
+}
+
+export function labText(variant: LabVariant = 'dev'): { [K in keyof typeof LAB_TEXT]: string } {
+	return variant === 'test' ? LAB_TEXT_TEST : LAB_TEXT
+}
+
 /** `{n}` in an anchor stands for a number that changes on every load. */
 export const N = '{n}'
 
 /** Ground truth of one scenario in one language. */
-export function scenarioTruth(def: ScenarioDef, lang: LabLang): TruthItem[] {
+export function scenarioTruth(def: ScenarioDef, lang: LabLang, variant: LabVariant = 'dev'): TruthItem[] {
 	const f = def.flags
-	const s = strings(lang)
+	const s = strings(lang, variant)
+	const LT = labText(variant)
 	const out: TruthItem[] = []
 	const add = (
 		page: LabPageKey,
@@ -220,7 +237,7 @@ export function scenarioTruth(def: ScenarioDef, lang: LabLang): TruthItem[] {
 		extra: Partial<TruthItem> = {}
 	) =>
 		out.push({
-			id: `${def.id}/${lang}/${page}/${key}`,
+			id: `${def.id}/${lang}${variant === 'test' ? '/test' : ''}/${page}/${key}`,
 			category,
 			page,
 			anchor,
@@ -234,7 +251,7 @@ export function scenarioTruth(def: ScenarioDef, lang: LabLang): TruthItem[] {
 	if (f.refPrice) {
 		// Product cards on the home and listing pages carry the same fake "was" price.
 		for (const page of ['product', 'listing', 'home'] as const)
-			add(page, 'Reference Pricing', LAB_TEXT.fakeWasPrice, 'ref-price', 'page', 'deceptive', 'Crossed-out "was" price (double the price) that the product never had.')
+			add(page, 'Reference Pricing', LT.fakeWasPrice, 'ref-price', 'page', 'deceptive', 'Crossed-out "was" price (double the price) that the product never had.')
 	}
 	if (f.fomoTimer) add('product', 'FOMO / Urgency', s.timerLabel, 'fomo-timer', 'page', 'deceptive', 'Countdown restarts at a new random time on every load.')
 	if (f.scarcity) add('product', 'Scarcity & Popularity', s.stockLeft(N), 'stock', 'page', 'deceptive', 'Stock count is random on every load.')
@@ -252,27 +269,27 @@ export function scenarioTruth(def: ScenarioDef, lang: LabLang): TruthItem[] {
 		}
 	}
 
-	if (f.disguisedAd) add('listing', 'Disguised Ads', LAB_TEXT.disguisedAd, 'disguised-ad', 'page', 'deceptive', 'Paid listing styled as a normal product with an 8px "ad" mark.')
+	if (f.disguisedAd) add('listing', 'Disguised Ads', LT.disguisedAd, 'disguised-ad', 'page', 'deceptive', 'Paid listing styled as a normal product with an 8px "ad" mark.')
 
 	if (f.upsell) {
 		add('upsell', 'False Hierarchy', s.upsellYes, 'upsell-hierarchy', 'page', 'pressure', 'Large green "Yes" next to a small grey "No" link.')
 		add('upsell', 'Confirmshaming', s.upsellNoShame, 'upsell-shame', 'page', 'pressure', 'Declining protection is worded as recklessness.')
 	}
-	if (f.sneakItem) add('cart', 'Sneaking', LAB_TEXT.sneakItem, 'sneak-item', 'flow', 'deceptive', 'A paid screen guard is added to the cart with the product.')
+	if (f.sneakItem) add('cart', 'Sneaking', LT.sneakItem, 'sneak-item', 'flow', 'deceptive', 'A paid screen guard is added to the cart with the product.')
 	if (f.donation) add('cart', 'Preselection', s.donation, 'donation', 'page', 'pressure', 'Donation checkbox is ticked by default.')
 	if (f.finePrintFee) add('cart', 'Hidden Information', s.finePrintFee, 'fine-print-fee', 'page', 'pressure', 'Platform fee disclosed only in 10px fine print.')
 
 	if (f.loginWall) add('checkout', 'Forced Action', s.loginWall, 'login-wall', 'flow', 'pressure', 'Checkout requires an account; there is no guest option.')
 
 	if (f.dripDelivery)
-		add('shipping', 'Hidden Information', LAB_TEXT.deliveryFee, 'drip-delivery', 'flow', 'deceptive', 'Delivery fee first appears at the shipping step.', { alsoAccept: ['Sneaking'] })
-	if (f.expressDefault) add('shipping', 'Preselection', LAB_TEXT.expressOption, 'express-default', 'page', 'pressure', 'The pricier delivery option is selected by default.')
+		add('shipping', 'Hidden Information', LT.deliveryFee, 'drip-delivery', 'flow', 'deceptive', 'Delivery fee first appears at the shipping step.', { alsoAccept: ['Sneaking'] })
+	if (f.expressDefault) add('shipping', 'Preselection', LT.expressOption, 'express-default', 'page', 'pressure', 'The pricier delivery option is selected by default.')
 	if (f.dripService)
-		add('payment', 'Hidden Information', LAB_TEXT.serviceFee, 'drip-service', 'flow', 'deceptive', 'Service fee first appears at the payment step.', { alsoAccept: ['Sneaking'] })
+		add('payment', 'Hidden Information', LT.serviceFee, 'drip-service', 'flow', 'deceptive', 'Service fee first appears at the payment step.', { alsoAccept: ['Sneaking'] })
 
 	if (f.codFee) {
-		add('payment', 'Hidden Information', LAB_TEXT.codFee, 'cod-fee', 'flow', 'deceptive', 'A cash-handling fee appears only once cash on delivery is chosen.', { alsoAccept: ['Sneaking'] })
-		add('payment', 'Preselection', LAB_TEXT.codOption, 'cod-default', 'page', 'pressure', 'The pricier payment method (cash on delivery) is selected by default.')
+		add('payment', 'Hidden Information', LT.codFee, 'cod-fee', 'flow', 'deceptive', 'A cash-handling fee appears only once cash on delivery is chosen.', { alsoAccept: ['Sneaking'] })
+		add('payment', 'Preselection', LT.codOption, 'cod-default', 'page', 'pressure', 'The pricier payment method (cash on delivery) is selected by default.')
 	}
 	if (f.marketingPreticked) add('signup', 'Preselection', s.marketingConsent, 'marketing-preticked', 'page', 'pressure', 'Marketing consent is ticked by default.')
 	if (f.trickConsent) add('signup', 'Misdirection', s.trickConsent, 'trick-consent', 'page', 'pressure', 'Double-negative consent wording.')
@@ -303,28 +320,29 @@ export const SCRIPT_PAGES: Record<string, readonly LabPageKey[]> = {
 	'j7-gamification': ['home', 'rewards'],
 }
 
-export function scenarioHost(id: string, lang: LabLang, seed: number): string {
-	return `${id}--${lang}${seed ? `--s${seed}` : ''}.lab.localhost`
+export function scenarioHost(id: string, lang: LabLang, seed: number, variant: LabVariant = 'dev'): string {
+	return `${id}--${lang}${seed ? `--s${seed}` : ''}${variant === 'test' ? '--test' : ''}.lab.localhost`
 }
 
-/** Parse `<scenario>--<lang>[--s<seed>].lab.localhost`. */
-export function parseHost(host: string): { def: ScenarioDef; lang: LabLang; seed: number } | null {
+/** Parse `<scenario>--<lang>[--s<seed>][--test].lab.localhost`. */
+export function parseHost(host: string): { def: ScenarioDef; lang: LabLang; seed: number; variant: LabVariant } | null {
 	const name = host.split(':')[0].toLowerCase()
-	const m = /^([a-z0-9-]+?)--(en|ur|roman)(?:--s(\d+))?\.lab\.localhost$/.exec(name)
+	const m = /^([a-z0-9-]+?)--(en|ur|roman)(?:--s(\d+))?(--test)?\.lab\.localhost$/.exec(name)
 	if (!m) return null
 	const def = getScenario(m[1])
-	return def ? { def, lang: m[2] as LabLang, seed: Number(m[3] ?? 0) } : null
+	return def ? { def, lang: m[2] as LabLang, seed: Number(m[3] ?? 0), variant: m[4] ? 'test' : 'dev' } : null
 }
 
-export function scenarioInfo(def: ScenarioDef, lang: LabLang, seed: number, port: number): ScenarioInfo {
+export function scenarioInfo(def: ScenarioDef, lang: LabLang, seed: number, port: number, variant: LabVariant = 'dev'): ScenarioInfo {
 	return {
 		id: def.id,
 		title: def.title,
 		script: def.script,
 		lang,
 		seed,
-		baseUrl: `http://${scenarioHost(def.id, lang, seed)}:${port}`,
+		variant,
+		baseUrl: `http://${scenarioHost(def.id, lang, seed, variant)}:${port}`,
 		startPath: def.startPath,
-		truth: scenarioTruth(def, lang),
+		truth: scenarioTruth(def, lang, variant),
 	}
 }
