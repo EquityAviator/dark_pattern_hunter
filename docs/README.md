@@ -29,7 +29,6 @@ The visual overview is [`index.html`](./index.html) (open it in a browser, or se
 | [Evaluation](./evaluation.md) | The lab shop, metrics, commands and development results |
 | [Final protocol](./evaluation-protocol.md) | Held-out lab, statistics and recorded deviations |
 | [Annotation guideline](./annotation-guideline.md) | How people label real shop pages |
-| [Model comparison](./model-comparison.md) | Eight models on the same lab pages |
 | [Phase 5 plan](./phase5-evaluation-plan.md) | The original evaluation plan |
 
 ## Research and model work

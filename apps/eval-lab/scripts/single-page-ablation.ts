@@ -42,7 +42,7 @@ function aiSettings() {
 		mode: BASE_URL ? 'cloud' : 'local',
 		active: { providerId, modelId: MODEL },
 		providers: { [providerId]: { models, lastModel: MODEL, ...(API_KEY ? { apiKey: API_KEY } : {}) } },
-		customProviders: BASE_URL ? [{ id: providerId, name: 'Evaluation API', baseUrl: BASE_URL, protocol: 'openai', kind: 'cloud', keyRequired: !!API_KEY }] : [],
+		customProviders: BASE_URL ? [{ id: providerId, name: 'Evaluation API', baseUrl: BASE_URL, protocol: 'openai', kind: 'cloud', keyRequired: true }] : [],
 	}
 }
 /** Pages that render the same without earlier steps (no cart or login state). */
