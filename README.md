@@ -10,14 +10,37 @@ extension plus a self-contained vision-language inference stack. Built as a
 Final Year Project focused on Pakistani e-commerce & news sites, with
 English/اردو UI and a labeled-dataset pipeline for model fine-tuning.
 
-Detects **18 categories** of dark patterns (Nagging, FOMO/Urgency,
+Detects **19 categories** of dark patterns (Nagging, FOMO/Urgency,
 Misleading, Hard to Close, Sneaking, Deceptive Layout, Confirm-shaming, …)
 from **screenshots + DOM context** using any vision-language model — local
 (LM Studio, vLLM) or cloud (OpenAI, Anthropic, Azure, Google, Doubao, …).
+**Journey mode** also follows a whole flow, such as a checkout or a cancellation, to find patterns
+that no single page can show.
 
 <!-- TODO: record a 15s GIF of Live Guard flagging a pattern on a real page and embed here:
 <p align="center"><img src="docs/assets/demo.gif" width="640" alt="Live Guard detecting dark patterns in real time"></p>
 -->
+
+<p align="center">
+  <img src="docs/assets/panel-highlights.png" width="760" alt="A lab shop product page with a crossed-out price, a timer, stock claims, a combo-only offer and faint small print outlined by the extension">
+</p>
+
+| Live Guard | Journey mode | Dataset overview |
+|---|---|---|
+| <img src="docs/assets/panel-live-guard.png" width="270" alt="Live Guard listing five detected patterns with severity and confidence"> | <img src="docs/assets/panel-journey.png" width="270" alt="Journey mode with the purchase funnel script and the categories it checks"> | <img src="docs/assets/panel-overview.png" width="270" alt="Dataset overview with page and pattern counts, distribution and findings"> |
+
+| Collect | Review | Export |
+|---|---|---|
+| <img src="docs/assets/panel-collect.png" width="270" alt="Collect screen with batch, crawl and a resumable queue"> | <img src="docs/assets/panel-review.png" width="270" alt="Review screen with accept, reject and edit box controls for each label"> | <img src="docs/assets/panel-exports.png" width="270" alt="Export screen with a release package and eight other formats"> |
+
+| Research tools | AI settings |
+|---|---|
+| <img src="docs/assets/panel-research.png" width="270" alt="Research tools with price watch and evaluation"> | <img src="docs/assets/panel-settings-ai.png" width="270" alt="AI settings with cloud and local providers"> |
+
+<sub>Real scans of the project's own <a href="#evaluation">evaluation lab</a>, an invented shop with planted patterns. Dataset, Review, Export and Research tools need an admin account.</sub>
+
+<details>
+<summary>Earlier interface (before the December 2026 redesign)</summary>
 
 <p align="center">
   <img src="docs/assets/ui-highlights.png" width="760" alt="A sample shop page with five dark patterns outlined by the extension">
@@ -29,7 +52,9 @@ from **screenshots + DOM context** using any vision-language model — local
 
 <sub>Screens from the current build. The shop page and its findings are sample data, not a measured detection result.</sub>
 
-**Contents:** [What's new](#whats-new) · [Features](#features) · [How a scan works](#how-a-scan-works) · [The 18 categories](#the-18-categories) · [Fine-tuned model and results](#fine-tuned-model-and-results) · [Architecture](#architecture) · [Getting started](#getting-started) · [Project status](#project-status) · [Documentation](#documentation)
+</details>
+
+**Contents:** [What's new](#whats-new) · [Features](#features) · [How a scan works](#how-a-scan-works) · [Journey mode](#journey-mode) · [The 19 categories](#the-19-categories) · [Fine-tuned model and results](#fine-tuned-model-and-results) · [Evaluation](#evaluation) · [Architecture](#architecture) · [Getting started](#getting-started) · [Project status](#project-status) · [Documentation](#documentation)
 
 A visual overview for non-developers is in [`docs/index.html`](./docs/index.html): download or clone the repo and open it in a browser.
 
@@ -37,14 +62,27 @@ A visual overview for non-developers is in [`docs/index.html`](./docs/index.html
 
 ## What's new
 
+**December 2026**
+
+- **Journey mode (beta):** an agent walks a shop's flow and compares pages, to catch drip pricing, sneaked items and hard cancellations.
+- **Numbered-element detection:** the model must point to a numbered element on the page, and a verifier checks each claim before it is reported.
+- **Redesigned side panel** with separate screens for overview, collecting, review, export and research tools.
+- **Taxonomy 2.0:** *Preselection* is new, and *Forced Registration* is now *Forced Action*. Old labels still load.
+- **49 AI providers** in one settings screen, with model discovery and any custom OpenAI-compatible address.
+- **Dataset tools:** resumable collection queue, duplicate handling, coverage dashboard, keyboard review and a release package with a datasheet.
+- **Price watch** records prices over time, to show when a "was" price is fake.
+- **Evaluation lab:** a local shop with planted patterns in English, Urdu and Roman Urdu, used to measure everything below.
+
+**Earlier: the new stack**
+
 The project was re-engineered from an inherited agent framework into its own stack:
 
-- **Eight focused packages** replace the old framework, with one shared definition of the 18 categories.
+- **Eight focused packages** replace the old framework, with one shared definition of the categories.
 - **Live Guard was rewritten** into a separate controller, state hook and view.
 - **Page text is sanitized** before it reaches the model: scripts and event handlers are stripped, and emails, phone numbers, card numbers and tokens are masked. Screenshots are not masked.
 - **Fewer false or duplicate findings:** overlapping boxes are suppressed per viewport, and findings confirmed over time or across viewports gain confidence.
 - **Reasoning models work**, including recovery of truncated answers.
-- **271 unit tests** cover six of the eight packages.
+- **Unit tests** covered six of the eight packages then (271 tests). There are now 615 unit tests.
 
 ## Features
 
@@ -52,6 +90,8 @@ The project was re-engineered from an inherited agent framework into its own sta
 |---|---|
 | **Live Guard** | Real-time scanning of the active tab; highlights detected patterns directly on the page with severity-colored overlays, per-category education ("counter-measures") and scan timeline. |
 | **Dataset Collection** | Multi-viewport page scans → auto-labels (bbox + evidence + confidence) → human review UI (BboxEditor) → export as **COCO / YOLO** datasets → optional Supabase cloud sync. |
+| **Journey mode (beta)** | Follows a multi-page flow with a guarded agent, keeps a price ledger and cart comparison, and reports patterns backed by measured evidence. |
+| **Research tools** | Price watch, lab evaluation, gold-set scoring and an audit of saved journeys. |
 | **CLI Collector** | Headless Playwright crawler (`pnpm collect`) that scans site lists and writes verified dataset JSON. |
 | **Multi-model** | One Settings panel for local & cloud providers; per-role models (detection / verification / observation); confidence-threshold filtering; RAG memory of previously scanned pages. |
 | **Reasoning-model support** | Thinking models (Qwen3.5, R1 distills, …) are first-class: see [below](#thinking-models--reasoning-support). |
@@ -91,7 +131,33 @@ flowchart LR
 
 Findings seen again in a nearby viewport gain 0.10, and urgency or nagging findings backed by observed page changes gain 0.05.
 
-## The 18 categories
+In **Dataset Collection**, single-page analysis numbers the page's relevant elements, asks the model which numbers match a pattern, then verifies each answer against the page. The earlier whole-screenshot method is still available for comparison.
+
+## Journey mode
+
+Some patterns only show across several pages: a fee that first appears at payment, or a cancel button hidden behind three screens. Journey mode opens the pages in order and measures what changes.
+
+```mermaid
+flowchart LR
+  A[Pick a script] --> B[Agent opens<br/>the next page]
+  B --> C[Capture evidence<br/>prices, cart, forms, pop-ups]
+  C --> D{Flow finished?}
+  D -- no --> B
+  D -- yes --> E[Compare pages<br/>+ optional vision check]
+  E --> F[Findings with proof]
+```
+
+| Script | Follows | Looks for |
+|---|---|---|
+| J1 | Purchase funnel | Drip pricing, sneaking, preselection |
+| J4 | Sign-up and trial | Forced action, preselection, subscription terms |
+| J5 | Cancellation and account deletion | Roach motel, obstruction |
+| J6 | Browsing session | Nagging, hard-to-close pop-ups |
+| J7 | Spin-to-win, coins and coupons | Gamification pressure |
+
+The agent stops before any order, payment or submission, and a guard refuses clicks on the lures it is looking for. Details: [`docs/journey-mode.md`](./docs/journey-mode.md).
+
+## The 19 categories
 
 | | | |
 |---|---|---|
@@ -100,7 +166,8 @@ Findings seen again in a nearby viewport gain 0.10, and urgency or nagging findi
 | Interface Interference | Misdirection | Hard To Close |
 | Obstruction | Bundling | Sneaking |
 | Hidden Information | Subscription Trap | Roach Motel |
-| Confirmshaming | Forced Registration | Gamification Pressure |
+| Confirmshaming | Forced Action | Gamification Pressure |
+| Preselection | | |
 
 Each has a definition, detection hints and a counter-measure in [`packages/domain/src/taxonomy`](./packages/domain/src/taxonomy/index.ts).
 
@@ -125,19 +192,43 @@ Training: LoRA rank 16, alpha 32, dropout 0.05, 1 epoch, learning rate 2e-4.
 
 Training code, data and weights are kept out of git because of their size. Details: [research notes](./docs/RESEARCH-FINETUNE-DATASET-MODEL.md) · [training report](./docs/TRAINING-OUTPUT-REPORT.md) · [exporting Gemma for LM Studio](./model/README_GEMMA_EXPORT.md).
 
+## Evaluation
+
+Real shops don't tell you which countdown is fake, so accuracy is measured on the project's own **evaluation lab**: an invented shop with planted patterns and known answers, in English, Urdu and Roman Urdu.
+
+| What was measured | Lab version | Precision | Recall | F1 |
+|---|---|---|---|---|
+| Journey mode: rule-based checks + vision, scripted navigation | Development | 1.00 | 0.93 | 0.96 |
+| Rule-based checks only, scripted navigation, 90 runs | Held-out | 1.00 | 0.57 | 0.73 |
+| Rule-based checks only, agent navigating by itself, 30 runs | Held-out | — | — | 0.69 |
+
+In the 30 agent runs, no lure was taken and no order, sign-up or cancellation reached the shop.
+
+> **How to read this.** The development lab was used while building the detector, so 0.96 is an upper bound. The held-out lab was not, and scores are lower. Accuracy on real shops has **not been measured yet**: those captures and their hand labels are still to do.
+
+Method, limits and commands: [`docs/evaluation.md`](./docs/evaluation.md) · [`docs/evaluation-protocol.md`](./docs/evaluation-protocol.md).
+
 ## Architecture
 
-A pnpm + nx monorepo. The extension imports **only** the DPH-native packages
-below — no third-party agent frameworks.
+A pnpm + nx monorepo. The extension imports only the workspace packages below.
+Journey mode's agent and page controller are adapted from Alibaba's
+[Page Agent](https://github.com/alibaba/page-agent) (MIT), credited in
+[`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).
 
 ```
 apps/
   chrome-extension/        Manifest V3 side-panel app (rsbuild + React + antd)
-    src/extension/         popup · settings · live-guard · dataset-collection
+    src/extension/         shell · popup · settings · live-guard · journey
+                           dataset-collection
+    src/agent/             journey runner, tab and page control
     src/scripts/           worker.ts (background) · guard-highlighter.ts (content script)
     src/utils/             agentAnalysis facade · ragStore · exports · Supabase sync
+  eval-lab/                Lab shop with planted patterns + evaluation scripts
 packages/
-  domain/                  Pure types + 18-category taxonomy (zero deps)
+  domain/                  Pure types + 19-category taxonomy (zero deps)
+  agent/                   Journey agent, scripts and rule-based instruments
+  page-controller/         Page indexing and element actions for the agent
+  eval/                    Scoring, confidence intervals and report tables
   configuration/           Env-var registry, model config, logger
   inference/               Provider adapters (OpenAI/Azure/Anthropic/…), prompt
                            builders, response parsing (+ reasoning salvage)
@@ -151,6 +242,7 @@ scripts/
 dataset-collector/           Experimental Python collector pipeline
 model/                       Gemma download + GGUF export scripts (weights not in git)
 supabase/migrations/         SQL for auth + dataset cloud sync
+reports/ · research_notes/   Literature reviews and their source notes
 docs/                        Overview page, guides, research & project history
 ```
 
@@ -203,8 +295,8 @@ Local hosts are normalized automatically (`http://localhost:1234` →
 > **Sign-in matters here:** the AI settings are shown only to signed-in `user`
 > or `admin` accounts, and Dataset Collection only to `admin`. Guests see Live
 > Guard, so set up Supabase (step 1) if you need to change the model. The panel
-> offers OpenAI, OpenRouter and LM Studio; other providers are available to the
-> CLI and the inference package.
+> offers 49 cloud and local providers, plus any OpenAI-compatible address
+> under **Other**.
 
 **Where data goes:** screenshots and sanitized page text go to the model you
 choose, which stays on your machine with LM Studio. Live Guard also keeps the
@@ -244,15 +336,21 @@ then the extension, and reload it at `chrome://extensions`.
 
 | Area | State |
 |---|---|
-| Extension, inference and detection packages | Working; 271 unit tests pass |
+| Extension, inference and detection packages | Working; 615 unit tests pass |
 | `browser` and `persistence` packages | In use, no unit tests yet |
+| Journey mode | Beta; tested on the lab, needs a model with tool calling |
 | Gemma fine-tuning | Adapters trained; full-test evaluation pending |
-| End-to-end detection accuracy across 18 categories | Not measured yet |
+| Detection accuracy across 19 categories | Measured on the [evaluation lab](#evaluation); real shops not measured yet |
 
 ## Documentation
 
 - [`docs/README.md`](./docs/README.md) — index of every document
 - [`PROJECT_README.md`](./docs/project/PROJECT_README.md) — full project documentation
+- [`journey-mode.md`](./docs/journey-mode.md) — multi-page detection: scripts, evidence, safety
+- [`dataset-collection.md`](./docs/dataset-collection.md) · [`dataset-release.md`](./docs/dataset-release.md) — collecting, reviewing and releasing the dataset
+- [`evaluation.md`](./docs/evaluation.md) · [`evaluation-protocol.md`](./docs/evaluation-protocol.md) · [`annotation-guideline.md`](./docs/annotation-guideline.md) — how results are measured
+- [`ui-redesign.md`](./docs/ui-redesign.md) — the side panel redesign
+- [`reports/`](./reports/) — research reports on dark pattern detection
 - [`docs/reengineering/`](./docs/reengineering/) — new-stack migration matrix, status & worklog
 - [`docs/DOM-GROUNDING-ARCHITECTURE.md`](./docs/DOM-GROUNDING-ARCHITECTURE.md) — DOM evidence grounding design
 - [`docs/RESEARCH-FINETUNE-DATASET-MODEL.md`](./docs/RESEARCH-FINETUNE-DATASET-MODEL.md) · [`TRAINING-OUTPUT-REPORT.md`](./docs/TRAINING-OUTPUT-REPORT.md) — fine-tuning research

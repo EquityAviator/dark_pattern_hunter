@@ -34,6 +34,9 @@ docs(readme): add model results
 | Pattern categories | `packages/domain/src/taxonomy/` |
 | AI providers, prompts, response parsing | `packages/inference/src/` |
 | Scan pipeline | `packages/detection/src/` |
+| Journey agent, scripts and rule-based checks | `packages/agent/src/` |
+| Lab shop and evaluation scripts | `apps/eval-lab/` |
+| Scoring | `packages/eval/src/` |
 | Export formats | `packages/dataset/src/export/` |
 | Model download, export and training | `model/` |
 | Python collector | `dataset-collector/` |
