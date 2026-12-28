@@ -28,6 +28,7 @@ import type {
 import type { InferenceProvider, ProviderChatRequest, ProviderChatResponse, ProviderMessage } from './providers/provider.js';
 import { createProvider, createProviderAsync } from './providers/index.js';
 import { safeParseJson, ThinkingTruncatedError } from './parsing/response-parser.js';
+import { buildMarksMessages, marksToRawDetections } from './prompts/marks-prompt.js';
 import { validateAutoLabels } from './parsing/response-validator.js';
 import {
   DetectionPromptBuilder,
@@ -130,9 +131,10 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
     modelConfig: DPHModelConfig,
     label: string,
     thinkingFallback: 'no-think' | 'none' = 'no-think',
+    startWithoutThinking = false,
   ): Promise<{ providerResponse: ProviderChatResponse; parsed: unknown }> {
     let cfg = modelConfig;
-    let noThink = false;
+    let noThink = startWithoutThinking;
     for (let attempt = 0; ; attempt++) {
       const chatRequest: ProviderChatRequest = {
         messages,
@@ -149,7 +151,7 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
         const parsed = safeParseJson(providerResponse.content, cfg.vlMode);
         return { providerResponse, parsed };
       } catch (err) {
-        if (err instanceof ThinkingTruncatedError && attempt === 0 && thinkingFallback === 'no-think') {
+        if (err instanceof ThinkingTruncatedError && attempt === 0 && !noThink && thinkingFallback === 'no-think') {
           noThink = true;
           if (!isLocalModel(cfg)) {
             cfg = {
@@ -208,8 +210,19 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
       },
     });
 
-    const builder = new DetectionPromptBuilder(variant);
-    const messages = builder.build(ctx);
+    // The marks variant is built from the numbered DOM candidates directly.
+    const marks = variant === 'marks' ? (request.marks ?? []) : undefined;
+    const messages = marks
+      ? buildMarksMessages({
+          screenshot,
+          marks,
+          taxonomy: request.taxonomy,
+          url: request.url,
+          witnessFacts: request.witnessFacts,
+          pageText: request.markClaims ? undefined : sanitizedDom,
+          claims: request.markClaims,
+        })
+      : new DetectionPromptBuilder(variant).build(ctx);
 
     // 3. Call the provider (with automatic thinking-budget escalation retry)
     //    and parse the response.
@@ -218,19 +231,20 @@ class DefaultDetectionInferenceService implements DetectionInferenceService {
       request.modelConfig,
       `detection-${variant}`,
       request.thinkingFallback,
+      request.thinking === 'off',
     );
 
     // 5. Normalize into a RawDetectionResponse.
     const raw = normalizeRawResponse(parsed);
 
     // 6. Validate each detection (bbox heuristics, confidence filter).
-    const rawPatterns = extractPatterns(raw);
+    const rawPatterns = marks ? marksToRawDetections(parsed, marks) : extractPatterns(raw);
     const validated = validateAutoLabels(
       rawPatterns,
       providerResponse.modelName,
       request.imageWidth,
       request.imageHeight,
-      request.bboxSpace ?? 'auto',
+      marks ? 'pixelXYWH' : (request.bboxSpace ?? 'auto'),
     );
 
     // 7. Build the usage info.

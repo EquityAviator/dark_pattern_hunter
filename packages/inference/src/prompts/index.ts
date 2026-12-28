@@ -35,3 +35,4 @@ export {
   DetectionPromptBuilder,
   buildDetectionMessages,
 } from './detection-prompt-builder.js';
+export * from './marks-prompt.js';

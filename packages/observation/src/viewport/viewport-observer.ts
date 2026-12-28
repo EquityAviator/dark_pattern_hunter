@@ -6,7 +6,7 @@
  * and `apps/chrome-extension/src/utils/agentAnalysis.ts` (Phase 1 SCAN).
  */
 
-import type { ViewportCapture, ViewportMetadata } from '@darkpatternhunter/domain';
+import type { MarkCandidate, ViewportCapture, ViewportMetadata } from '@darkpatternhunter/domain';
 import { captureTabScreenshot, quickImageHash, areScreenshotsIdentical, type Screenshot } from '../screenshot/screenshot-observer.js';
 import { getViewportMeta, scrollTo, scrollToY } from '../dom/dom-observer.js';
 
@@ -20,9 +20,17 @@ export interface ViewportScanOptions {
   readonly scrollSettleMs?: number;
   /** Viewport width to lock (default 1280). */
   readonly targetViewportWidth?: number;
+  /**
+   * Measures Set-of-Mark candidates right after each capture (same layout as
+   * the screenshot). The extension passes Page Agent's evidence snapshot here.
+   */
+  readonly candidateSource?: CandidateSource;
 }
 
-const DEFAULT_VIEWPORT_OPTIONS: Required<ViewportScanOptions> = {
+/** Measures candidate elements in a tab's current viewport; never throws. */
+export type CandidateSource = (tabId: number) => Promise<readonly MarkCandidate[]>;
+
+const DEFAULT_VIEWPORT_OPTIONS: Required<Omit<ViewportScanOptions, 'candidateSource'>> = {
   maxViewports: 6,
   scrollSettleMs: 1200,
   targetViewportWidth: 1280,
@@ -69,6 +77,7 @@ export async function scanViewports(
     // Stop if this screenshot is identical to the previous one (bottom reached).
     if (lastHash && areScreenshotsIdentical(lastHash, hash)) break;
     lastHash = hash;
+    const candidates = opts.candidateSource ? await opts.candidateSource(tabId).catch(() => undefined) : undefined;
 
     captures.push({
       index: i,
@@ -79,6 +88,7 @@ export async function scanViewports(
       size: screenshot.size,
       phase: 'scan',
       stepLabel: `Viewport ${i + 1}`,
+      ...(candidates ? { candidates } : {}),
     });
 
     // Check if we've reached the bottom.
@@ -103,10 +113,12 @@ export async function captureViewportAt(
   scrollY: number,
   viewportIndex: number,
   stepLabel?: string,
+  candidateSource?: CandidateSource,
 ): Promise<ViewportCapture> {
   await scrollToY(tabId, scrollY);
   await sleep(500); // Brief settle.
   const screenshot = await captureTabScreenshot(tabId);
+  const candidates = candidateSource ? await candidateSource(tabId).catch(() => undefined) : undefined;
   const meta = await getViewportMeta(tabId);
   const hash = quickImageHash(screenshot.data);
   return {
@@ -118,6 +130,7 @@ export async function captureViewportAt(
     size: screenshot.size,
     phase: 'interact',
     stepLabel: stepLabel ?? `Viewport ${viewportIndex + 1}`,
+    ...(candidates ? { candidates } : {}),
   };
 }
 

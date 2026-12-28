@@ -32,6 +32,9 @@ import type { AutoLabel, TemporalContext } from './datasetDB';
 import { enrichAutoLabel } from './datasetDB';
 import { getActiveModelConfig } from '@darkpatternhunter/configuration';
 import { isImageSupportError } from './autoLabeling';
+import { createBudgetedDetectionService } from './visionBudget';
+import { prepareMarksRequest } from './setOfMarks';
+import { evidenceCandidateSource } from './evidenceCandidates';
 
 const debug = getDebug('agent-analysis');
 
@@ -143,13 +146,28 @@ export async function runAgentLoop(
   const tab = await chrome.tabs.get(tabId);
   const url = tab.url ?? '';
 
-  const inferenceService = createInferenceService(modelConfig);
+  // Fit each viewport request to the model's window and keep reasoning on
+  // (category batches before thinking-off), as journeys do. A viewport that
+  // still fails is skipped, not the whole page.
+  const budget = await createBudgetedDetectionService(createInferenceService(modelConfig), modelConfig, {
+    onNote: log,
+    isFatal: isImageSupportError,
+  });
+  const inferenceService = budget.service;
+
+  // Analysis mode (ablation switch, chrome.storage 'dph-analysis-mode'): 'marks'
+  // (default) labels numbered DOM elements; 'screenshot' is the earlier
+  // whole-screenshot prompt.
+  const mode = await getAnalysisMode();
+  const useMarks = (variant: 'dataset' | 'dom-only') => variant === 'dataset' && mode === 'marks';
+  log(`Analysis mode: ${mode}`);
 
   const buildCoordinator = (variant: 'dataset' | 'dom-only') =>
     new ScanCoordinator(
       inferenceService,
       async (t, u) => {
-        const observation = await observePage(t, u, { maxViewports: 6 });
+        // Candidates are measured with each capture (same layout) for Set-of-Mark labelling.
+        const observation = await observePage(t, u, { maxViewports: 6, candidateSource: useMarks(variant) ? evidenceCandidateSource : undefined });
         return {
           viewportCaptures: observation.viewportCaptures,
           interactionCandidates: observation.interactionCandidates,
@@ -158,7 +176,7 @@ export async function runAgentLoop(
         };
       },
       clickElement,
-      captureViewportAt,
+      (t, y, i, label) => captureViewportAt(t, y, i, label, useMarks(variant) ? evidenceCandidateSource : undefined),
       {
         modelConfig,
         maxViewports: 6,
@@ -168,6 +186,10 @@ export async function runAgentLoop(
         language: 'english',
         taxonomy: TAXONOMY_ENTRIES,
         onProgress: log,
+        // Numbered DOM candidates on the screenshot; the model names marks (thinking off).
+        prepareRequest: useMarks(variant) ? prepareMarksRequest : undefined,
+        // DOM-grounded marks (plus a verifier) can keep more findings per section than the old 5.
+        maxPerViewport: useMarks(variant) ? 12 : undefined,
       },
     );
 
@@ -184,6 +206,18 @@ export async function runAgentLoop(
     } else {
       throw err;
     }
+  }
+
+  const report = budget.report();
+  if (report.viewports > 0 && report.failed.length === report.viewports) {
+    // Nothing could be analysed: report the real cause instead of "no patterns".
+    throw budget.firstError() ?? new Error(report.failed[0]);
+  }
+  if (report.batchedViewports || report.noThinkBatches || report.verifierCalls || report.failed.length) {
+    const trimmed = report.compact ? ' (compact context: page text and screenshots trimmed)' : '';
+    log(
+      `Model budget: ${report.batchedViewports} viewport(s) answered in category batches, ${report.noThinkBatches} batch(es) with thinking off, verifier rejected ${report.verifierRejected} in ${report.verifierCalls} check(s), ${report.failed.length} skipped${trimmed}`,
+    );
   }
 
   // ── Map the domain session back into the legacy contract ──────────────────
@@ -230,4 +264,16 @@ export async function agentPatternsToAutoLabels(
   patterns: AutoLabel[],
 ): Promise<AutoLabel[]> {
   return patterns.map((p) => enrichAutoLabel(p));
+}
+
+export type AnalysisMode = 'marks' | 'screenshot';
+
+/** Which single-page analysis path to use (default: numbered DOM marks). */
+export async function getAnalysisMode(): Promise<AnalysisMode> {
+  try {
+    const v = (await chrome.storage.local.get('dph-analysis-mode'))['dph-analysis-mode'];
+    return v === 'screenshot' ? 'screenshot' : 'marks';
+  } catch {
+    return 'marks';
+  }
 }

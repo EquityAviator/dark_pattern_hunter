@@ -51,7 +51,7 @@ export interface ObservePageOptions extends ViewportScanOptions {
   readonly temporalDwellMs?: number;
 }
 
-const DEFAULT_OBSERVE_OPTIONS: Required<ObservePageOptions> = {
+const DEFAULT_OBSERVE_OPTIONS: Required<Omit<ObservePageOptions, 'candidateSource'>> = {
   domMaxChars: 6000,
   collectTemporal: true,
   discoverInteractions: true,

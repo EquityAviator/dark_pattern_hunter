@@ -20,6 +20,7 @@ export type {
 export type {
   BboxSpace,
   DetectionLanguage,
+  DetectionMark,
   DetectionPromptVariant,
   DetectionRequest,
   JourneyPromptContext,

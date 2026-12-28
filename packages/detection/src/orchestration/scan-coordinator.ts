@@ -46,10 +46,20 @@ export interface ScanCoordinatorOptions {
   readonly minConfidence?: number;
   /** Prior-session RAG context (Live Guard multi-step memory). */
   readonly ragContext?: RAGEvidence;
+  /**
+   * Rewrite each viewport's request before it is sent (e.g. draw Set-of-Mark
+   * numbers from the capture's DOM candidates and switch to the `marks` variant).
+   */
+  readonly prepareRequest?: (cap: ViewportCapture, request: DetectionRequest) => Promise<DetectionRequest>;
+  /**
+   * Most detections kept per viewport after NMS (default 5, sized for
+   * whole-screenshot prompting; DOM-grounded mark labelling can afford more).
+   */
+  readonly maxPerViewport?: number;
 }
 
 const DEFAULT_OPTIONS: Required<
-  Omit<ScanCoordinatorOptions, 'cache' | 'onProgress' | 'modelConfig' | 'taxonomy' | 'ragContext'>
+  Omit<ScanCoordinatorOptions, 'cache' | 'onProgress' | 'modelConfig' | 'taxonomy' | 'ragContext' | 'prepareRequest' | 'maxPerViewport'>
 > = {
   maxViewports: 6,
   maxInteractions: 5,
@@ -135,7 +145,7 @@ export class ScanCoordinator {
     finalDetections = finalDetections.filter((d) => (d.confidence as number) >= opts.minConfidence);
     // NMS is per-viewport: bboxes are image-space, so the same element at two
     // scroll positions must not suppress each other via IoU.
-    finalDetections = applyNMSPerViewport(finalDetections);
+    finalDetections = applyNMSPerViewport(finalDetections, this.options.maxPerViewport);
     finalDetections = applyTemporalCrossCheck(finalDetections, temporalEvidence);
     finalDetections = applyCrossViewportVerification(finalDetections);
     finalDetections = mergeDetections(finalDetections);
@@ -202,7 +212,8 @@ export class ScanCoordinator {
       },
     };
 
-    const response = await this.inferenceService.detect(request);
+    const prepared = this.options.prepareRequest ? await this.options.prepareRequest(cap, request) : request;
+    const response = await this.inferenceService.detect(prepared);
     const detections = response.detections.map((vd) =>
       validatedToDetection(vd, scanSessionId, cap, response.usage.modelName),
     );
@@ -321,7 +332,7 @@ function validatedToDetection(
  * Apply NMS independently within each viewport group, preserving relative
  * order across groups (interaction captures keep their own indices).
  */
-function applyNMSPerViewport(detections: readonly DarkPatternDetection[]): DarkPatternDetection[] {
+function applyNMSPerViewport(detections: readonly DarkPatternDetection[], maxPerViewport?: number): DarkPatternDetection[] {
   const byViewport = new Map<number, DarkPatternDetection[]>();
   for (const d of detections) {
     const list = byViewport.get(d.viewportIndex);
@@ -330,7 +341,7 @@ function applyNMSPerViewport(detections: readonly DarkPatternDetection[]): DarkP
   }
   const out: DarkPatternDetection[] = [];
   for (const idx of [...byViewport.keys()].sort((a, b) => a - b)) {
-    out.push(...applyNMS(byViewport.get(idx)!));
+    out.push(...applyNMS(byViewport.get(idx)!, undefined, maxPerViewport));
   }
   return out;
 }

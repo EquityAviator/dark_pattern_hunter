@@ -18,7 +18,7 @@
  *   - For other models: undefined (let the provider default).
  */
 
-import type { DPHModelConfig, VLMode } from '@darkpatternhunter/configuration';
+import { type DPHModelConfig, isLocalModel, type VLMode } from '@darkpatternhunter/configuration';
 import { ThinkingTruncatedError } from '../parsing/response-parser.js';
 import OpenAI, { type ClientOptions } from 'openai';
 import type {
@@ -36,6 +36,9 @@ import type {
  * (strip / salvage / token escalation). Exported for callers that want to opt
  * out of thinking for speed. Harmless for non-Qwen models (it is just text).
  */
+/** Assistant pre-fill that closes the reasoning block before it starts. */
+export const EMPTY_THINK_PREFILL = '<think>\n\n</think>\n\n';
+
 export function applyNoThink(
   messages: readonly ProviderMessage[],
 ): ProviderMessage[] {
@@ -145,6 +148,14 @@ export function createOpenAIProvider(modelConfig: DPHModelConfig): InferenceProv
     async chat(request: ProviderChatRequest): Promise<ProviderChatResponse> {
       const cfg = request.modelConfig;
       const messages = toOpenAIMessages(request.noThink ? applyNoThink(request.messages) : request.messages);
+      // Qwen3.x on LM Studio / llama.cpp ignores `/no_think` and
+      // `enable_thinking: false` (measured: still ~300+ reasoning tokens), but an
+      // assistant turn pre-filled with an empty think block skips reasoning
+      // entirely (0 reasoning tokens). Local servers continue a trailing
+      // assistant message; cloud APIs are left alone.
+      if (request.noThink && isLocalModel(cfg)) {
+        messages.push({ role: 'assistant', content: EMPTY_THINK_PREFILL });
+      }
       const responseFormat = getOpenAIResponseFormat(cfg.modelName, cfg.vlMode);
 
       // Qwen-VL specific config (legacy behavior).
@@ -192,8 +203,15 @@ export function createOpenAIProvider(modelConfig: DPHModelConfig): InferenceProv
         } else if (reasoning) {
           // Typed so the inference service can retry (smaller batches, then
           // thinking off) instead of failing the capture.
+          // Usually the context window filled up (prompt + reasoning), not max_tokens:
+          // say which, with the numbers, so the cause is visible.
+          const u = result.usage;
+          const filled =
+            choice?.finish_reason === 'length' && u
+              ? ` — the prompt (${u.prompt_tokens} tokens) and the reasoning (${u.completion_tokens} tokens) filled ${u.total_tokens} tokens before an answer was written`
+              : '';
           throw new ThinkingTruncatedError(
-            `Model "${cfg.modelName}" spent the whole response on reasoning (thinking mode) without producing an answer — increase max tokens, or disable thinking for this model in LM Studio (model loader → reasoning), or pick an instruct variant`,
+            `Model "${cfg.modelName}" ran out of room while reasoning and produced no answer${filled}. Smaller requests (shorter page text, smaller screenshot, fewer categories per question) leave it more room`,
           );
         } else {
           const reason: string = choice?.finish_reason ?? 'unknown';

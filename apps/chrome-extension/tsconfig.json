@@ -4,5 +4,7 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  "include": ["src"]
+  "include": ["src"],
+  // Unit tests run with vitest from the workspace root (not an extension dependency).
+  "exclude": ["src/**/*.test.ts"]
 }

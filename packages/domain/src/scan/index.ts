@@ -16,6 +16,27 @@ export interface ViewportCapture {
   readonly size: { readonly width: number; readonly height: number };
   readonly phase: 'scan' | 'interact';
   readonly stepLabel: string;
+  /**
+   * Candidate elements measured from the DOM at capture time (same scroll
+   * position and layout as the screenshot), for Set-of-Mark labelling.
+   */
+  readonly candidates?: readonly MarkCandidate[];
+}
+
+/**
+ * A visible element worth asking the model about, measured from the DOM.
+ * Box is in CSS pixels relative to the viewport at capture time.
+ */
+export interface MarkCandidate {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  /** checkbox, radio, toggle, button, link, select, input, price, timer, text, overlay. */
+  readonly kind: string;
+  readonly text: string;
+  /** Measured states: checked, unchecked, strikethrough, tiny text, faint, disabled, countdown, fixed overlay. */
+  readonly states: readonly string[];
 }
 
 export interface InteractionCandidate {

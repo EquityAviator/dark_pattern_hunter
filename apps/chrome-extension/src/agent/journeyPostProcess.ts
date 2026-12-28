@@ -29,6 +29,7 @@ import {
 import type { DPHModelConfig } from '@darkpatternhunter/configuration';
 import { TAXONOMY_ENTRIES } from '@darkpatternhunter/domain';
 import { createInferenceService, detectKeepingThinking } from '@darkpatternhunter/inference';
+import { fitImage } from '../utils/visionBudget';
 
 /** Vision calls per journey (each capture is one call). */
 const MAX_VISION_SHOTS = 8;
@@ -98,35 +99,6 @@ function visionTargets(record: JourneyRecord): { stepIndex: number; shotIndex: n
     step.screenshots.forEach((_, shotIndex) => out.push({ stepIndex: step.index, shotIndex }));
   }
   return out.slice(0, MAX_VISION_SHOTS);
-}
-
-/**
- * Re-encode a PNG capture so its long side is at most `maxSide` px (JPEG).
- * Vision models bill images by area (Qwen-VL: one token per 28×28 px), so a
- * 1920×1080 capture costs ~2.6K tokens and a 1024×576 one ~0.75K.
- */
-async function fitImage(
-  pngBase64: string,
-  width: number,
-  height: number,
-  maxSide: number,
-): Promise<{ dataUrl: string; width: number; height: number; scale: number }> {
-  const scale = Math.min(1, maxSide / Math.max(width, height));
-  if (scale >= 1 || typeof OffscreenCanvas === 'undefined') {
-    return { dataUrl: `data:image/png;base64,${pngBase64}`, width, height, scale: 1 };
-  }
-  const blob = await (await fetch(`data:image/png;base64,${pngBase64}`)).blob();
-  const bitmap = await createImageBitmap(blob);
-  const w = Math.round(width * scale);
-  const h = Math.round(height * scale);
-  const canvas = new OffscreenCanvas(w, h);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
-  const out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
-  const bytes = new Uint8Array(await out.arrayBuffer());
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return { dataUrl: `data:image/jpeg;base64,${btoa(binary)}`, width: w, height: h, scale };
 }
 
 export interface VisionRunStats {

@@ -47,7 +47,26 @@ export type DetectionPromptVariant =
   | 'dataset'
   | 'live-guard'
   | 'verification'
-  | 'journey';
+  | 'journey'
+  | 'marks';
+
+/**
+ * A numbered candidate element drawn on the screenshot (Set-of-Mark). Boxes
+ * come from the page's DOM, in screenshot pixels, so the model only has to
+ * name which mark is a dark pattern, not draw a box.
+ */
+export interface DetectionMark {
+  /** The number drawn on the screenshot. */
+  readonly id: number;
+  /** [x, y, width, height] in screenshot pixels. */
+  readonly box: readonly [number, number, number, number];
+  /** Element kind, e.g. button, checkbox, link, text, price, timer. */
+  readonly kind: string;
+  /** Visible text (trimmed). */
+  readonly text: string;
+  /** Measured state, e.g. 'checked', 'strikethrough', 'small text', 'disabled'. */
+  readonly states?: readonly string[];
+}
 
 /**
  * Where a journey capture sits in its flow, and what the journey's
@@ -127,6 +146,20 @@ export interface DetectionRequest {
    *   way first (e.g. smaller category batches, thinking still on).
    */
   readonly thinkingFallback?: 'no-think' | 'none';
+  /**
+   * `off` asks a reasoning model to answer directly from the first call
+   * (short constrained answers: marks labelling, verification of a mark).
+   */
+  readonly thinking?: 'on' | 'off';
+  /** Numbered DOM candidates for the `marks` variant. */
+  readonly marks?: readonly DetectionMark[];
+  /** Measured facts about this page (instruments), one per line, for `marks`. */
+  readonly witnessFacts?: readonly string[];
+  /**
+   * Verifier pass for `marks`: the first pass's claims. The model keeps only
+   * the claims that hold up; detections are built from what it keeps.
+   */
+  readonly markClaims?: readonly { readonly mark: number; readonly category: string; readonly evidence: string }[];
   /** Resolved model configuration (provider, model name, vlMode, etc.). */
   readonly modelConfig: DPHModelConfig;
 }
