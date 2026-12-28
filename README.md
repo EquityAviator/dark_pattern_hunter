@@ -54,7 +54,7 @@ that no single page can show.
 
 </details>
 
-**Contents:** [What's new](#whats-new) · [Features](#features) · [How a scan works](#how-a-scan-works) · [Journey mode](#journey-mode) · [The 19 categories](#the-19-categories) · [Fine-tuned model and results](#fine-tuned-model-and-results) · [Evaluation](#evaluation) · [Architecture](#architecture) · [Getting started](#getting-started) · [Project status](#project-status) · [Documentation](#documentation)
+**Contents:** [What's new](#whats-new) · [Features](#features) · [How a scan works](#how-a-scan-works) · [Journey mode](#journey-mode) · [The 19 categories](#the-19-categories) · [Fine-tuned model and results](#fine-tuned-model-and-results) · [Evaluation](#evaluation) · [Model comparison](#model-comparison) · [Architecture](#architecture) · [Getting started](#getting-started) · [Project status](#project-status) · [Documentation](#documentation)
 
 A visual overview for non-developers is in [`docs/index.html`](./docs/index.html): download or clone the repo and open it in a browser.
 
@@ -207,6 +207,27 @@ In the 30 agent runs, no lure was taken and no order, sign-up or cancellation re
 > **How to read this.** The development lab was used while building the detector, so 0.96 is an upper bound. The held-out lab was not, and scores are lower. Accuracy on real shops has **not been measured yet**: those captures and their hand labels are still to do.
 
 Method, limits and commands: [`docs/evaluation.md`](./docs/evaluation.md) · [`docs/evaluation-protocol.md`](./docs/evaluation-protocol.md).
+
+## Model comparison
+
+Eight vision models scanned the same 19 lab pages through the real extension, with both analysis methods.
+
+| Model | Screenshot F1 | Numbered elements F1 (two runs) | Median reply |
+|---|---|---|---|
+| Qwen 3.8 27B | 0.63 | 0.37 / 0.34 | 6.6 s |
+| Gemma 4 31B | 0.63 | 0.53 / 0.55 | 6.2 s |
+| Muse Glimmer 30B | 0.62 | 0.24 / 0.30 | 14.7 s |
+| GLM 5.3 Flash | 0.59 | 0.43 / 0.39 | 13.9 s |
+| DeepSeek 4.1 Flash (1214) | 0.59 | 0.53 / 0.52 | 5.1 s |
+| Qwen 3.6 27B | 0.58 | 0.55 / 0.56 | 5.0 s |
+| MiMo 2.6 Flash | 0.57 | 0.55 / 0.58 | 3.5 s |
+| Qwen 3.6 35B | 0.57 | 0.56 / 0.59 | 3.3 s |
+
+**Gemma 4 31B** is the recommended choice for the screenshot method: it ties for the best score with the fewest false alarms (5). With numbered elements, the current default, **Qwen 3.6 35B** did best. Neither flagged the honest shop.
+
+> **How to read this.** These are development-lab scores on 52 planted patterns, with one screenshot run per model, so small gaps are ties. The page scan currently closes popups before it captures the page, which hides 24 of the 52 patterns from every model and caps recall at about 0.54.
+
+Full tables, speed, limits and commands: [`docs/model-comparison.md`](./docs/model-comparison.md).
 
 ## Architecture
 
