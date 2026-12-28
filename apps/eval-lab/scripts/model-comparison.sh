@@ -9,8 +9,16 @@ set -u
 EXT=$1
 OUT=$2
 VISION_MODELS="${VISION_MODELS:-deepseek-ai/DeepSeek-V4.1-Flash-1214 google/gemma-4-31B-it meta-models/Muse-Glimmer-30B zai-org/GLM-5.3-Flash XiaomiMiMo/MiMo-V2.6-Flash-RL Qwen/Qwen3.8-27B-FP8 Qwen/Qwen3.6-35B-A3B-FP8 Qwen/Qwen3.6-27B-FP8}"
-TEXT_MODELS="${TEXT_MODELS:-nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16}"
+# Text-only models are off by default: the extension always sends images, so they fail.
+TEXT_MODELS="${TEXT_MODELS:-}"
 mkdir -p "$OUT"
+# All calls go through a local relay that paces them (DPH_RPM) and holds the key.
+node apps/eval-lab/scripts/api-pacer.mjs "$DPH_BASE_URL" "$DPH_API_KEY_FILE" "$OUT/calls.jsonl" 4711 "${DPH_RPM:-9}" &
+PACER=$!
+trap 'kill $PACER' EXIT
+sleep 2
+export DPH_BASE_URL=http://127.0.0.1:4711/v1
+unset DPH_API_KEY_FILE
 run() { # model mode repeat vision
 	dir="$OUT/$(echo "$1" | tr '/' '_')--$2--r$3"
 	[ -s "$dir/$2-score.md" ] && return
