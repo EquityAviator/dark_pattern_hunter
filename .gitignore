@@ -153,3 +153,8 @@ dataset-collector/logs/
 # TS incremental build info
 *.tsbuildinfo
 eval-results/
+
+# Local assistant notes and machine-specific status audits
+.workbuddy-ai/
+docs/PROJECT_STATUS_*.md
+reports/*Project Status Report.pdf
